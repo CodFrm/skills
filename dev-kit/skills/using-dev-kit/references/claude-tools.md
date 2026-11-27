@@ -6,9 +6,10 @@ Use the tools exposed by the running Claude Code version; where a build labels `
 |---|---|
 | Dispatch a fresh subagent | `Task` |
 | Wait for a foreground subagent | Read the `Task` result |
-| Wait for a background subagent | `TaskOutput` |
-| Continue an existing subagent | Resume it through `Task` with its agent id |
-| Maintain the main session's task plan | `TodoWrite` |
+| Wait for a background subagent | Its completion notification where the build sends one; otherwise `TaskOutput` |
+| Continue an existing subagent | `SendMessage` to its id or name where exposed; otherwise resume it through `Task` with its agent id |
+| Stop a running subagent | `TaskStop` |
+| Maintain the main session's task plan | `TodoWrite`, or the task-tracking tools the build exposes instead |
 | Invoke a skill | `Skill` |
 | Read, edit or run commands | `Read`, `Edit`, `Write`, `Bash` |
 | Enter the prepared round workspace | `EnterWorktree` with `path` |

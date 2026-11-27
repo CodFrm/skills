@@ -26,7 +26,7 @@ Match evidence to the decision:
 
 A question gives mutually exclusive options, recommendation first, its evidence, each effect and whether work can continue. Batch independent questions; `brainstorming` asks one at a time.
 
-Stop when an unanswered tier-3 choice changes the result. Do not turn silence into approval.
+Stop when an unanswered tier-3 choice changes the result. Do not turn silence into approval. While a plan runs, [`executing-plans`](../../executing-plans/SKILL.md#when-to-stop-and-when-not-to) decides which tier-3 items stop.
 
 ## Gates that never collapse into inference
 

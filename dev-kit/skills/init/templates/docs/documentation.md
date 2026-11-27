@@ -32,7 +32,7 @@ For every changed claim verify:
 
 | Claim | Evidence |
 |---|---|
-| file/path | `git ls-files <path>` |
+| file/path | `git ls-files --error-unmatch <path>` |
 | identifier/signature | `git grep` plus direct file read |
 | count/list | enumerate authoritative source now |
 | lint scope | configuration including overrides/ignores |

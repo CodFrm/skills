@@ -29,13 +29,14 @@ const VOCAB = {
   taskStatus: ['todo', 'doing', 'done', 'blocked'],
   reviewStatus: ['pending', 'running', 'passed', 'stopped'],
   reviewAxis: ['none', 'spec', 'code'],
+  model: ['cheap', 'mid', 'strong'],
   verificationStatus: ['pending', 'running', 'reported', 'accepted', 'blocked'],
 }
 
 // The keys the schema knows, per object. Anything else is a note, and its value is not descended
 // into: an improvised key is somebody's structure, not a typo to be graded.
 const KEYS = {
-  plan: ['spec', 'status', 'mode', 'worktree', 'goal', 'context', 'tasks', 'review', 'verification'],
+  plan: ['spec', 'status', 'mode', 'worktree', 'goal', 'context', 'changes', 'tasks', 'review', 'verification'],
   task: ['id', 'goal', 'deps', 'files', 'model', 'interfaces', 'status', 'commit', 'note'],
   review: ['status', 'axis', 'head', 'receipt', 'fixes', 'note'],
   verification: ['status', 'report', 'head', 'note'],
@@ -209,13 +210,32 @@ function parseInlineSeq(head, keyLine) {
 // followed by `# ...`. The split is the boundary the value's own grammar already defines (a
 // quote's close, or the first run of blanks before `#`), so a write can reuse it exactly instead
 // of scanning the raw line for `#` again, which would be fooled by a `#` the value itself contains.
+const ESCAPES = {
+  0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b',
+  ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029',
+}
+const HEX_ESCAPES = { x: 2, u: 4, U: 8 }
+
 function decodeScalar(s, line) {
   if (s[0] === '"' || s[0] === "'") {
     const q = s[0]
     let i = 1
     let text = ''
     for (; i < s.length; i++) {
-      if (q === '"' && s[i] === '\\') { text += s[++i] === 'n' ? '\n' : s[i]; continue }
+      if (q === '"' && s[i] === '\\') {
+        const c = s[++i]
+        if (c === undefined) break
+        if (Object.prototype.hasOwnProperty.call(HEX_ESCAPES, c)) {
+          const hex = s.slice(i + 1, i + 1 + HEX_ESCAPES[c])
+          if (!new RegExp(`^[0-9a-fA-F]{${HEX_ESCAPES[c]}}$`).test(hex)) throw new PlanError(`\\${c} needs ${HEX_ESCAPES[c]} hex digits`, line)
+          text += String.fromCodePoint(parseInt(hex, 16))
+          i += HEX_ESCAPES[c]
+          continue
+        }
+        if (!Object.prototype.hasOwnProperty.call(ESCAPES, c)) throw new PlanError(`\\${c} is not a YAML escape`, line)
+        text += ESCAPES[c]
+        continue
+      }
       if (s[i] === q) {
         if (q === "'" && s[i + 1] === "'") { text += "'"; i++; continue }
         break
@@ -370,6 +390,7 @@ function checkPlan(doc) {
       else ids.set(id, t.line)
     }
     vocab(t, 'status', `${label}status`, VOCAB.taskStatus, { required: true })
+    vocab(t, 'model', `${label}model`, VOCAB.model, { nullable: true })
   }
   // Second pass: a dep may name a task cut further down the file.
   for (const t of tasks) {
@@ -393,6 +414,10 @@ function checkPlan(doc) {
   if (reviewEntry && reviewEntry.value.kind === 'map') {
     const review = reviewEntry.value
     vocab(review, 'axis', 'review.axis', VOCAB.reviewAxis, { required: true })
+    const fixes = guard(() => entryOf(review, 'fixes'))
+    if (fixes && fixes.value.kind === 'seq' && fixes.value.items.length > FIXES_LIMIT) {
+      fail(fixes.line, `review.fixes: ${fixes.value.items.length} entries, more than the ${FIXES_LIMIT} wrap-up passes allow`)
+    }
     const stateEntries = Object.fromEntries(['status', 'axis', 'head', 'receipt'].map(key => [key, guard(() => entryOf(review, key))]))
     if (Object.values(stateEntries).every(e => e && e.value.kind === 'scalar')) {
       const status = stateEntries.status.value.text
@@ -632,9 +657,10 @@ const SUBS = {
   task: { flags: ['--plan', '--status', '--commit', '--note'], positional: ['id'] },
   review: { flags: ['--plan', '--status', '--axis', '--head', '--receipt', '--fix', '--note'] },
   context: { flags: ['--plan', '--add'] },
+  changes: { flags: ['--plan', '--add'] },
   verification: { flags: ['--plan', '--status', '--report', '--head', '--note'] },
 }
-const USAGE = `usage: devkit plan <next|show|check|set|task|review|context|verification> [--plan <slug>] ...`
+const USAGE = `usage: devkit plan <next|show|check|set|task|review|context|changes|verification> [--plan <slug>] ...`
 
 // One optional commit per wrap-up axis makes review.fixes at most two entries.
 const FIXES_LIMIT = 2
@@ -764,8 +790,8 @@ async function cmdPlan(argv, io = {}) {
       if (!task) { err(`devkit: ${name}: no task with id ${id}`); return 1 }
       const fields = []
       if (flags.status !== undefined) fields.push({ key: 'status', value: flags.status, vocab: VOCAB.taskStatus, label: `task ${id}: status` })
-      if (flags.commit !== undefined) fields.push({ key: 'commit', value: flags.commit, vocab: null, label: `task ${id}: commit` })
-      if (flags.note !== undefined) fields.push({ key: 'note', value: flags.note, vocab: null, label: `task ${id}: note` })
+      if (flags.commit !== undefined) fields.push({ key: 'commit', value: nullableFlag(flags.commit), vocab: null, label: `task ${id}: commit` })
+      if (flags.note !== undefined) fields.push({ key: 'note', value: nullableFlag(flags.note), vocab: null, label: `task ${id}: note` })
       if (!fields.length) { err(`devkit: plan task needs --status, --commit or --note\n${USAGE}`); return 1 }
       await save(resolveEdits(doc, task, fields))
       return 0
@@ -786,9 +812,19 @@ async function cmdPlan(argv, io = {}) {
       await save(edits)
       return 0
     }
-    if (sub === 'context') {
-      if (flags.add === undefined) { err(`devkit: plan context needs --add\n${USAGE}`); return 1 }
-      await save([resolveAppend(doc, doc.root, 'context', 'context', scalarItem(flags.add))])
+    if (sub === 'context' || sub === 'changes') {
+      if (flags.add === undefined) { err(`devkit: plan ${sub} needs --add\n${USAGE}`); return 1 }
+      // A plan cut before `changes` joined the template has no such key; the first amendment adds
+      // it as a block list just above `tasks`, the place the template puts it.
+      let edit
+      if (sub === 'changes' && !entryOf(doc.root, 'changes')) {
+        const tasks = entryOf(doc.root, 'tasks')
+        if (!tasks) throw new PlanError('tasks: not found, so changes has no place to go', doc.root.line)
+        edit = { line: tasks.line, endLine: tasks.line - 1, text: ['changes:', ...scalarItem(flags.add)(blockStep(doc)), ''] }
+      } else {
+        edit = resolveAppend(doc, doc.root, sub, sub, scalarItem(flags.add))
+      }
+      await save([edit])
       return 0
     }
     if (sub === 'verification') {

@@ -64,7 +64,7 @@ test('no published description advertises a review stage the workflow no longer 
     piPackage.description,
   ]
   for (const description of published) {
-    assert.doesNotMatch(description, /reviewed by a subagent|each commit reviewed|task review/)
+    assert.doesNotMatch(description, /reviewed by a subagent|each commit reviewed|task review|static (wrap-up )?review|serial TDD/i)
   }
 })
 

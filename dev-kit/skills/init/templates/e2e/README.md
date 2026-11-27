@@ -55,7 +55,7 @@ Place zero-dependency mocks under `e2e/fixtures/`. Start each as a managed proce
 
 ## 6. Writing a scratch script (local verification)
 
-Everything a verification authors and observes goes under `e2e/scratch/<scenario>/`; [`../docs/verification.md`](../docs/verification.md) chooses the form — no script, a launcher, or a full one — and owns verdicts and evidence. Run scripts with `<scratch command>`, and reuse harness isolation and the oracle; its fixtures stand in for real dependencies and need the user's authorization.
+Everything a verification authors and observes goes under `e2e/scratch/<scenario>/`; [`../docs/verification.md`](../docs/verification.md) chooses the form — no script, a launcher, or a full one; [`../docs/references/verification-report-template.md`](../docs/references/verification-report-template.md) owns verdicts and evidence forms. Run scripts with `<scratch command>`, and reuse harness isolation and the oracle; its fixtures stand in for real dependencies and need the user's authorization.
 
 The main config excludes scratch with `<setting>`; the scratch config targets only scratch with `<setting>`. This mechanical separation keeps CI from collecting local scripts.
 
@@ -63,7 +63,7 @@ The main config excludes scratch with `<setting>`; the scratch config targets on
 
 <!-- Keep only when selected. -->
 
-Copy [`../.env.example`](../.env.example) to ignored `.env`. Only the harness loads it; smoke and the application do not. Obtain authorization for real side effects, isolate test data and clean up.
+Copy [`../.env.example`](../.env.example) to ignored `.env`. Only scratch scripts load it, with environment variables overriding file values; smoke and the application do not. Obtain authorization for real side effects, isolate test data and clean up.
 
 A service `.env` does not configure is asked for, not arranged: starting the dependency or substituting a mock makes the verdict describe an environment nobody chose. Name the service and the absent variables and ask the user.
 

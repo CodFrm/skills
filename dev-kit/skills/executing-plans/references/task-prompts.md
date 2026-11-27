@@ -17,17 +17,18 @@ for the missing behaviour, make the minimum GREEN change, then refactor while gr
 
 Boundaries:
 - Do only this task. Ignore unrelated non-blocking problems; report only a blocker that prevents this task.
-- Owned paths: <files>. Do not write outside them.
+- Owned paths: <files>. Do not write outside them; if the task needs another path, return
+  `missing context` naming each path and why.
 - Run focused tests only; the orchestrator runs the full suite.
 - Commit policy: <commit once by explicit path using the project's message convention | leave all
   changes uncommitted because this task is in a concurrent batch>. Never use `git add -A` or `git add .`.
 - Do not edit the plan or set status.
 
-Return before coding as `missing context` for ambiguity/unstated assumptions, or `stuck` for a
-design decision, oversized exploration or an approach you cannot justify. State what blocks you,
-what you tried and what would unblock you.
+Decide internals from project precedent. Return before coding as `missing context` for an
+observable behaviour the spec and plan leave open, or `stuck` for oversized exploration or an
+approach you cannot justify. State what blocks you, what you tried and what would unblock you.
 
-Before commit, inspect your diff for goal coverage, unrequested scope, correctness, edge/error paths,
+Before committing or returning uncommitted, inspect your diff for goal coverage, unrequested scope, correctness, edge/error paths,
 project conventions and tests that would fail under a wrong implementation; fix every issue found
 within the task. Do not return non-blocking review advice for the orchestrator to route.
 

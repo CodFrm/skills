@@ -58,10 +58,12 @@ Pre-commit is early feedback, not a merge gate. It must:
 Inspect the staged index snapshot rather than mutable working files.
 
 ```sh
-git diff --cached --name-only -z --diff-filter=ACMRD -- '<patterns>'
 snapshot=$(mktemp -d)
 git checkout-index --all --prefix="$snapshot/"
-<check command> --root="$snapshot"
+git diff --cached --name-only -z --diff-filter=ACMRD -- '<patterns>' \
+  | (cd "$snapshot" && xargs -0 -r <check command>)
 ```
+
+Deleted paths reach the check but are absent from the snapshot.
 
 Clean the exact temporary directory after the check.

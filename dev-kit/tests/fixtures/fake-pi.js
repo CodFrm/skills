@@ -68,12 +68,34 @@ async function run() {
 
     const errorMessage = process.env.FAKE_PI_ERROR_MESSAGE || (markedFailure ? 'marked fake failure' : undefined)
     if (errorMessage) message.errorMessage = errorMessage
-    console.log(JSON.stringify({ type: 'message_end', message }))
+    const stdout = `${JSON.stringify({ type: 'message_end', message })}\n`
     const stderr = process.env.FAKE_PI_STDERR || (markedFailure ? 'marked fake stderr' : '')
+    const exit = () => {
+      finished = true
+      recordTimeline('end')
+      process.exit(Number(process.env.FAKE_PI_EXIT_CODE || (markedFailure ? 2 : 0)))
+    }
+    if (process.env.FAKE_PI_SPLIT_UTF8) {
+      // Two writes, the second after a pause, so the parent sees two chunks split inside the
+      // first multi-byte character of each stream.
+      const halves = text => {
+        const bytes = Buffer.from(text)
+        const cut = bytes.findIndex(b => b >= 0xc0) + 1
+        return [bytes.subarray(0, cut), bytes.subarray(cut)]
+      }
+      const [out1, out2] = halves(stdout)
+      const [err1, err2] = halves(stderr)
+      process.stdout.write(out1)
+      process.stderr.write(err1)
+      setTimeout(() => {
+        process.stdout.write(out2)
+        process.stderr.write(err2, exit)
+      }, 50)
+      return
+    }
+    process.stdout.write(stdout)
     if (stderr) process.stderr.write(stderr)
-    finished = true
-    recordTimeline('end')
-    process.exit(Number(process.env.FAKE_PI_EXIT_CODE || (markedFailure ? 2 : 0)))
+    exit()
   }, delay)
 }
 

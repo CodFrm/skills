@@ -43,5 +43,3 @@ Write `report.md` in that directory as you work. Follow the project's report tem
 - created artifacts and cleanup state;
 - initial/final HEAD, clean-tree output and plan checksum;
 - shortest clean-checkout reproduction steps for the user.
-
-After validating the report, accept automatically only when every requirement holds. Otherwise keep verification `reported` for the choice owned by [`executing-plans`](../SKILL.md#runtime-verification-the-main-session-drives-it). Never repair or start a correction round here.

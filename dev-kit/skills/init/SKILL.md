@@ -24,7 +24,7 @@ Use the user's language unless the repository's contributor documentation consis
 
 ## 1. Scan without writing
 
-Classify the repository using tracked file and commit counts. Run the minimal probe below; for an established repository, also follow [scanning-existing-projects.md](references/scanning-existing-projects.md).
+Classify the repository by `git ls-files | wc -l` and `git rev-list --count HEAD`; for an established repository, also follow [scanning-existing-projects.md](references/scanning-existing-projects.md).
 
 Establish from tracked evidence the ecosystem and real command entry points; guidance and documentation; lint/type/format/test gates; UI/i18n; e2e/runtime verification; and observability. Record a count and representative `file:line` samples for each finding. Use one real command entry point per domain consistently.
 
@@ -45,9 +45,9 @@ Apply these question gates in order:
 
 | # | Criterion | Action | Evidence kept |
 |---|---|---|---|
-| 1 | Findable in repo/environment | Look it up; do not ask | command/output or `file:line` |
-| 2 | Not findable; cheap to change if wrong and not user-observable | Decide, state the basis, continue | refutable basis |
-| 3 | Wrong means user-visible rework, irreversible cost or project policy | Ask with options, recommendation and impact | user's words |
+| 1 | Findable in repository/environment | Look it up; do not ask | command/output or `file:line` |
+| 2 | Not findable; cheap to reverse and not user-observable | Decide, state the basis, continue | repository precedent or refutable default |
+| 3 | Wrong means user-visible rework, irreversible cost or policy choice | Ask | user's words |
 
 > This table is the standalone copy of [asking-users.md](../using-dev-kit/references/asking-users.md#three-tiers-findable--cheap-if-wrong--rework-if-wrong). Change both copies together.
 

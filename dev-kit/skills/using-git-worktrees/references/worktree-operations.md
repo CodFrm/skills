@@ -36,13 +36,13 @@ Add only the spec path; never use `git add -A` because the checkout may contain 
 
 ## Copy the round's state back
 
-From the original checkout, after leaving the workspace. `-n` keeps every existing destination file, so the diffs are what catch a path that was skipped because a stale copy sat there:
+From the original checkout, after leaving the workspace. `-n` keeps every existing destination file, so the diffs are what catch a path that was skipped because a stale copy sat there. Create each parent first: when it is missing, `cp -R` makes the parent itself the copy and drops the `<spec-slug>` level.
 
 ```bash
-cp -Rn <workspace>/.dev-kit/plans/<spec-slug>.yaml .dev-kit/plans/
-cp -Rn <workspace>/.dev-kit/reviews/<spec-slug> .dev-kit/reviews/
-cp -Rn <workspace>/.dev-kit/artifacts/<spec-slug> .dev-kit/artifacts/
-cp -Rn <workspace>/e2e/scratch/<spec-slug> e2e/scratch/
+mkdir -p .dev-kit/plans && cp -n <workspace>/.dev-kit/plans/<spec-slug>.yaml .dev-kit/plans/
+mkdir -p .dev-kit/reviews && cp -Rn <workspace>/.dev-kit/reviews/<spec-slug> .dev-kit/reviews/
+mkdir -p .dev-kit/artifacts && cp -Rn <workspace>/.dev-kit/artifacts/<spec-slug> .dev-kit/artifacts/
+mkdir -p e2e/scratch && cp -Rn <workspace>/e2e/scratch/<spec-slug> e2e/scratch/
 diff -r <workspace>/.dev-kit/plans/<spec-slug>.yaml .dev-kit/plans/<spec-slug>.yaml
 diff -r <workspace>/.dev-kit/reviews/<spec-slug> .dev-kit/reviews/<spec-slug>
 diff -r <workspace>/.dev-kit/artifacts/<spec-slug> .dev-kit/artifacts/<spec-slug>

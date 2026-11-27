@@ -16,13 +16,14 @@ Build and run a selected new convention before documenting its landed form. Dele
 |---|---|
 | Commands/package manager | package scripts, Make targets, lockfile; run each command |
 | Stack/module/version | `go.mod`, `package.json`, `pyproject.toml`, equivalent manifests |
-| Directory structure | `git ls-tree --name-only -d HEAD <path>` |
+| Directory structure | `git ls-tree --name-only -d HEAD <path>/` |
 | Test runner, location, mocks | test config/imports; `git ls-files` test names; shared test utilities |
 | Persistence/migrations | tracked schema/migration/storage code and real up/down commands |
 | Logger/levels/redaction | project-owned wrapper definition and representative call sites |
 | Metrics/tracing | existing project entry points; no infrastructure means delete the block |
 | Design tokens/themes | token definition file; enumerate every retained light/dark value |
 | Components/utilities/breakpoints | tracked component directories and real imports/call sites |
+| Async states/thresholds | the project's data-fetching wrapper plus a page already handling loading/empty/error |
 | Extension recipe | a recent same-kind implementation and the files its commit changed |
 | Dependency direction | imports plus existing violations/exemption baseline |
 | Generated output | `Code generated`, `@generated`, `DO NOT EDIT`, and generator command |
@@ -34,11 +35,9 @@ Use tracked-state commands:
 ```bash
 git grep -n '<symbol or call>' -- <tracked scope>
 git ls-files --error-unmatch '<path>'
-git ls-tree --name-only -d HEAD '<directory>'
+git ls-tree --name-only -d HEAD '<directory>/'
 ```
-
-Do not use untracked experiments as evidence. A selected new convention may use its landed, run implementation before commit.
 
 ## Final fact check
 
-Sample at least five concrete symbols, paths, or commands per generated document. Any failure reopens that document's fact audit. Then run repository link/anchor checks and final verification.
+Sample at least five concrete symbols, paths, or commands per generated document. Any failure reopens that document's fact audit.

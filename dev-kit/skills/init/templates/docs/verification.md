@@ -29,7 +29,7 @@ Use targeted committed tests alone when they fully observe the changed logic. Us
 <filter one scenario>
 ```
 
-For acceptance against a spec, `<scenario>` is the spec slug. Extract each requirement from design prose into one verdict row and evidence section. Verdict labels are `holds`, `does not hold`, `not observed`.
+For acceptance against a spec, `<scenario>` is the spec slug. Extract each requirement from design prose into one verdict row and evidence section. Use the verdict labels in [`references/verification-report-template.md`](references/verification-report-template.md).
 
 For bug reproduction, state whether the reproduction asserts expected behaviour (red until fixed) or current buggy behaviour (green until fixed), then turn it into a committed RED test unless [`testing.md`](testing.md#exceptions-to-tdd) grants the manual-evidence exception. Choosing a form that authors nothing does not remove that test.
 

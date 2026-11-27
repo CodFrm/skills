@@ -17,6 +17,10 @@ escape_for_json() {
     s="${s//$'\n'/\\n}"
     s="${s//$'\r'/\\r}"
     s="${s//$'\t'/\\t}"
+    s="${s//$'\f'/\\f}"
+    s="${s//$'\b'/\\b}"
+    # Any control character left is invalid inside a JSON string; drop it.
+    s="${s//[$'\001'-$'\037']/}"
     printf '%s' "$s"
 }
 

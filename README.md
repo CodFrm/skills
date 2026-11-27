@@ -23,7 +23,7 @@
 | [brainstorming](./dev-kit/skills/brainstorming/) | 探索需求并将定稿设计写成 spec |
 | [writing-plans](./dev-kit/skills/writing-plans/) | 将获批 spec 拆成可执行、可恢复的计划 |
 | [using-git-worktrees](./dev-kit/skills/using-git-worktrees/) | 在隔离工作区开发并处理分支交付 |
-| [executing-plans](./dev-kit/skills/executing-plans/) | 按计划串行推进任务、两轴审查修复和运行时验证 |
+| [executing-plans](./dev-kit/skills/executing-plans/) | 按计划推进任务（写路径互斥的可并发）、两轴审查修复和运行时验证 |
 | [test-driven-development](./dev-kit/skills/test-driven-development/) | 以失败测试驱动新行为和缺陷修复 |
 | [systematic-debugging](./dev-kit/skills/systematic-debugging/) | 先复现并定位根因，再进入修复 |
 

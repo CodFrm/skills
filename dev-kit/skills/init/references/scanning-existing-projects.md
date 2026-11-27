@@ -1,6 +1,6 @@
 # Scan an existing project
 
-Run each item read-only. Return a count, three `file:line` samples, and one conclusion. Use tracked content and ecosystem-relevant commands.
+Use tracked content and ecosystem-relevant commands.
 
 ## 1. Project shape and commands
 
@@ -17,24 +17,24 @@ ls pnpm-lock.yaml package-lock.json yarn.lock 2>/dev/null
 
 ```bash
 git ls-files | grep -iE '^(AGENTS|CLAUDE|CONTRIBUTING|README)\.md$|^docs/|^\.github/.*\.md$'
-wc -l AGENTS.md CLAUDE.md docs/*.md 2>/dev/null
+git ls-files AGENTS.md CLAUDE.md 'docs/*.md' | xargs wc -l
 ```
 
 Check whether CLAUDE.md duplicates AGENTS.md. Count broken links and documented identifiers absent from non-Markdown tracked code.
 
 ## 3. Repeated implementations
 
-Count matching lines and files; inspect samples before reporting scale:
+Count with `| wc -l` (matching lines, not occurrences) or `-l` (files); inspect samples before reporting scale:
 
 ```bash
 git grep -nE '#[0-9a-fA-F]{3,8}\b' -- '*.tsx' '*.jsx' '*.css' '*.vue'
 git grep -n 'console\.log(' -- '*.ts' '*.tsx' '*.js'
 git grep -nE '\bfmt\.Print|"log"' -- '*.go'
 git grep -nE '\bprint\(' -- '*.py'
-git grep -lniE 'logger|notify|toast|formatDate' -- '*/lib/*' '*/pkg/*' '*/utils/*'
+git grep -lniE 'logger|notify|toast|formatDate' -- 'lib/*' '*/lib/*' 'pkg/*' '*/pkg/*' 'utils/*' '*/utils/*'
 ```
 
-Describe `wc -l` as matching lines, not occurrences. Recommend: 0 = lock in; 1–20 = fix then gate; 20–200 = ratchet; 200+ = first verify a sanctioned convention.
+Size each recommendation by [the existing-violations table](lint-harness.md#existing-violations).
 
 ## 4. Recurring failures
 
@@ -61,8 +61,8 @@ Treat suspicious patterns as sampling leads. Record runner, naming/location, low
 ```bash
 ls -d e2e tests/e2e cypress playwright 2>/dev/null
 git ls-files | grep -E '^e2e/' | head -20
-grep -n 'testIgnore\|testDir' playwright*.config.* 2>/dev/null
-grep -n 'e2e/scratch\|^\.env$' .gitignore 2>/dev/null
+git ls-files 'playwright*.config.*' | xargs grep -n 'testIgnore\|testDir'
+git check-ignore -v e2e/scratch/x .env .dev-kit/x
 ```
 
 Record runtime form, mechanical smoke/scratch separation, and the real-runtime evidence path.
@@ -71,7 +71,7 @@ Record runtime form, mechanical smoke/scratch separation, and the real-runtime e
 
 ```bash
 ls -d .github/workflows .gitlab-ci.yml .circleci 2>/dev/null
-grep -rhE '^\s+- (run|uses):' .github/workflows/*.y*ml 2>/dev/null | head -20
+git ls-files '.github/workflows/*' | xargs grep -hE '^\s+(- )?(run|uses):' | head -20
 ls .husky 2>/dev/null && sed -n '1,80p' .husky/pre-commit 2>/dev/null
 ```
 
@@ -90,4 +90,4 @@ Identify the project wrapper, call shape, bypasses, and existing metrics/tracing
 
 ## Convert scan to decisions
 
-Create a recommendation row only when evidence changes an action. Include action, quantified evidence, and cost; retain raw samples for verification. The scan changes no file.
+Create a recommendation row only when evidence changes an action. Include action, quantified evidence, and cost; retain raw samples for verification.

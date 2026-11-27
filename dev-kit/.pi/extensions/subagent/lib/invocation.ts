@@ -148,14 +148,17 @@ function spawnAndCollect(
 			}
 		};
 
+		// Decode as streams so a multi-byte character split across chunks is joined, not replaced.
+		proc.stdout.setEncoding("utf8");
+		proc.stderr.setEncoding("utf8");
 		proc.stdout.on("data", data => {
-			buffer += data.toString();
+			buffer += data;
 			const lines = buffer.split("\n");
 			buffer = lines.pop() || "";
 			for (const line of lines) processLine(line);
 		});
 		proc.stderr.on("data", data => {
-			result.stderr += data.toString();
+			result.stderr += data;
 		});
 		proc.on("close", (code, terminationSignal) => {
 			if (buffer.trim()) processLine(buffer);

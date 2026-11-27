@@ -162,3 +162,16 @@ test('hooks.json registers one cross-harness SessionStart hook', () => {
   assert.match(commands[0].command, /run-hook\.cmd" session-start$/)
   assert.ok(fs.existsSync(SESSION_START), 'hooks.json must not name a script that is not there')
 })
+
+test('JSON escaping keeps the output parseable for every other control character', () => {
+  const root = path.join(tmp, 'controls')
+  fs.mkdirSync(path.join(root, 'hooks'), { recursive: true })
+  fs.copyFileSync(SESSION_START, path.join(root, 'hooks', 'session-start'))
+  fs.mkdirSync(path.join(root, 'skills', 'using-dev-kit'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'skills', 'using-dev-kit', 'SKILL.md'), 'form\ffeed back\bspace bell\x07 unit\x1f end — 中文\n')
+
+  const r = run(path.join(root, 'hooks', 'session-start'), { pluginRoot: root })
+  const ctx = JSON.parse(r.out).hookSpecificOutput.additionalContext
+  assert.ok(ctx.includes('form\ffeed back\bspace'), 'form feed and backspace must survive')
+  assert.ok(ctx.includes('bell unit end — 中文'), 'other control characters are dropped, the text around them kept')
+})

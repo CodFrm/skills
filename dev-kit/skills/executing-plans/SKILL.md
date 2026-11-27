@@ -46,18 +46,28 @@ Route each structured return before selecting more work:
 
 | Return | Route |
 |---|---|
-| `complete` | Single task: require its SHA to resolve. Concurrent task: mechanically prove changed paths stay within `files`, then commit only those paths. Record the SHA. |
+| `complete` | Single task: require its SHA to resolve. Concurrent task: mechanically compare changed paths with `files` and [amend](#amending-the-plan) each outside path into `files`; commit only `files`, together with any sibling that changed one of the same paths. Record the SHA on every task it covers. |
 | `complete with concerns` | As above; append only blocking concerns verbatim to `note`. |
-| `missing context` | Add verified context and retry once; a second return blocks the task. A contradiction needing a decision goes to the user. |
+| `missing context` | Amend the named paths into `files`, or add verified context or a [decision](#amending-the-plan), then retry once; a second return blocks the task. A spec-changing need [stops](#when-to-stop-and-when-not-to). |
 | `stuck` | Change context, tier or decomposition once before retry; a second return blocks the task. |
 
 A task leaves `doing` only after the main session records one command, exit code and deciding observation for each part of the task goal; only a [resumed](#resume-state) task leaves without it. A return that declares a goal part incomplete, or leaves one without that record, goes back for the named gap through the [send-back prompt](references/task-prompts.md#send-back); both causes draw on that single send-back, and another incomplete return blocks the task. In neither mode may the main session inspect code or diffs to complete this evidence.
 
-After each completion, write `done` and run the full suite; diagnose red before continuing. After the loop, any `blocked` task sets plan `status: stopped`; report its note and do not enter wrap-up.
+Write `done` after each completion. Run the full suite after a single task, or once every member of a concurrent batch is routed — mid-batch the shared tree still holds siblings' unfinished work; diagnose red before selecting more work. After the loop, any `blocked` task sets plan `status: stopped`; report its note and do not enter wrap-up.
+
+## Amending the plan
+
+The main session changes the plan whenever execution shows the approved cut is wrong, without asking: widen `files`; change a not-`done` task's goal, deps, model or interfaces; add, split, merge or remove tasks; add context. Work a `done` task needs again becomes a new task.
+
+When the spec is silent on a choice the task needs, take the option that widens no security, money or permission boundary and follows project precedent, and record it like an amendment.
+
+After each amendment every spec requirement is still served by a task, deps stay acyclic and name existing ids, and the next batch passes the scheduling check. Append one `changes` entry per amendment: `<task ids>: <what changed> — <why>`. A removed task leaves the file; its `changes` entry is its record.
 
 ## When to stop, and when not to
 
-Stop for a requirement or task-shape decision, unauthorized destructive/external effect, unconfigured real verification dependency, blocked task, `verification.blocked`, or review `stopped`.
+Stop for a decision that changes the spec: a requirement that cannot hold or contradicts verified code, a deviation from the spec, new user-visible scope, or a silent choice that would widen a security, money or permission boundary. Route it to [`brainstorming`](../brainstorming/SKILL.md#spec-contract); once the revised spec is committed, amend the plan and continue without a plan re-approval.
+
+Also stop for an unauthorized destructive/external effect, an unconfigured real verification dependency, a `blocked` replacement task, `verification.blocked`, or review `stopped`.
 
 Nothing else ends the turn: between tasks, batches and wrap-up axes neither mode reports progress and waits for a go-ahead, and the only other user turn is [the verification question and its acceptance](#runtime-verification-the-main-session-drives-it).
 
@@ -68,9 +78,8 @@ These limits are final:
 | Resume commit scout | one dispatch | task `todo` |
 | `missing context` or `stuck` | one re-dispatch | task `blocked` |
 | Incomplete implementer return | one send-back | task `blocked` |
+| `blocked` task | one replacement: remove it, add amended tasks and record `<id> replaced by <ids>` in `changes`; a replacement is never replaced | task `blocked` |
 | Wrap-up axis | one writable pass, and it is final | review `stopped` |
-
-A changed requirement returns to `brainstorming`; an approved decomposition change returns to `writing-plans`.
 
 ## Wrap-up: two independent writable axes
 
@@ -96,7 +105,7 @@ Once review is `passed`, run nothing until the user answers one message that ask
 1. whether to run runtime verification on this branch now, or hand straight to delivery;
 2. for every spec requirement whose real dependency `.env` does not configure or whose effect is outside the authorization list, the service and missing variable names only, or the exact effect and target.
 
-Read the spec, `docs/verification.md` and `.env` before naming gaps. Route the answer:
+Open that message with every `changes` entry, or say there is none. Read the spec, `docs/verification.md` and `.env` before naming gaps. Route the answer:
 
 | Answer | Action |
 |---|---|
@@ -105,11 +114,9 @@ Read the spec, `docs/verification.md` and `.env` before naming gaps. Route the a
 | input or substitute supplied/authorized | cover it in the same run and record the authorization verbatim |
 | input declined | run the rest and mark those requirements `not observed` |
 
-The main session must drive the real target. Never dispatch the run. It may build/start the target, drive UI/API/CLI/e2e and write only ignored evidence. It must not fix code, change tracked files, weaken checks, provision an absent dependency, or perform an unapproved destructive/external effect.
+The main session must drive the real target. Never dispatch the run. For a gap found while driving, ask once in the same form after the rest is observed, then resume answered requirements. A target that cannot build or start sets verification `blocked` with the reason.
 
-Give every spec requirement one runtime verdict: `holds`, `does not hold` or `not observed`. A substitute reaches `holds` only when its row states what it does not cover. Run observable requirements despite other missing input; for an unpredicted gap, finish the rest, ask once in the same form, then resume answered requirements. A target that cannot build or start sets verification `blocked` with the reason.
-
-After writing the report, set `reported` and mechanically check coverage, evidence, artifacts, HEADs, clean tree and plan checksum. Re-observe or downgrade unsupported claims; never use source or diff. If every requirement holds, set verification `accepted` and plan `done`. Otherwise keep `reported`, list every non-hold and ask the user to choose: accept delivery, provide/authorize input, or request a separately approved correction round. Only explicit acceptance sets verification `accepted` and plan `done`.
+After writing the report, set `reported` and mechanically check coverage, evidence, artifacts, the clean tree, and the report's initial/final HEAD and plan-checksum pairs — not the current plan, which `reported` just changed. Re-observe or downgrade unsupported claims; never use source or diff. If every requirement holds, set verification `accepted` and plan `done`. Otherwise keep `reported`, list every non-hold and ask the user to choose: accept delivery, provide/authorize input, or request a separately approved correction round. Only explicit acceptance sets verification `accepted` and plan `done`.
 
 ## Handing it back
 

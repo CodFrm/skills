@@ -9,7 +9,7 @@
 Use `depguard` when it can express the import ban. Use this scanner only for directory prefixes, exemptions, or custom criteria.
 
 ```go
-// internal/archtest/checker.go — or just put it in checker_test.go
+// internal/archtest/checker_test.go
 //
 // Package archtest mechanises the decidable architectural conventions from AGENTS.md /
 // docs/architecture.md into a go test gate: the docs describe, and the scanning test here
@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"testing"
 )
 
 type violation struct {
@@ -84,12 +85,69 @@ func (r importBanRule) check(f *parsedFile) []violation {
 	}
 	return out
 }
+
+type parsedFile struct {
+	path string // repo-relative, slash separated
+	fset *token.FileSet
+	ast  *ast.File
+}
+
+// repoRoot is the repository root relative to this package directory.
+const repoRoot = "../.."
+
+func parseRepo(t *testing.T) []*parsedFile {
+	t.Helper()
+	var files []*parsedFile
+	err := filepath.WalkDir(repoRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if p != repoRoot && (strings.HasPrefix(d.Name(), ".") || d.Name() == "vendor" || d.Name() == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(repoRoot, p)
+		if err != nil {
+			return err
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		files = append(files, &parsedFile{path: filepath.ToSlash(rel), fset: fset, ast: f})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func parseSource(t *testing.T, path, src string) *parsedFile {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, src, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &parsedFile{path: path, fset: fset, ast: f}
+}
 ```
 
 Each rule entry states a corrective message and documentation owner:
 
 ```go
 // internal/archtest/conventions_test.go
+package archtest
+
+import "testing"
+
 var importBans = []importBanRule{
 	{
 		dir:       "internal/app/",
@@ -109,7 +167,7 @@ var importBans = []importBanRule{
 	{
 		banned:  []string{"log"},
 		exact:   true, // ban the standard library log while allowing log/slog
-		message: "business code does not use the standard library log; use <project logger> (prefer logger.Ctx; docs/develop.md → logging conventions)",
+		message: "business code does not use the standard library log; use <project logger> (prefer logger.Ctx; docs/observability.md → Logging)",
 	},
 }
 
@@ -173,14 +231,16 @@ import "github.com/<org>/<repo>/internal/repositoryx"
 }
 ```
 
-Before delivery, change one `banned` path to a nonexistent path, confirm the guard test turns red, then restore it.
+Give every rule a violating fixture like `TestCheckerCatchesViolation`. Before delivery, change each rule's `banned` to a nonexistent path, confirm its guard turns red, then restore it.
 
 ---
 
 ## 2. golangci-lint configuration points
 
 ```yaml
-# .golangci.yml
+# .golangci.yml (golangci-lint v2)
+version: "2"
+
 linters:
   enable:
     - depguard      # import bans (enough for simple cases; no need to write archtest yourself)
@@ -188,27 +248,25 @@ linters:
     - errcheck      # unhandled errors — matching the "do not swallow errors" principle
     - govet
     - staticcheck
-
-linters-settings:
-  depguard:
+  settings:
+    depguard:
+      rules:
+        app-layer:
+          files: ["**/internal/app/**"]
+          deny:
+            - pkg: "gorm.io/gorm"
+              desc: "internal/app must not depend on GORM directly; data access goes service → repository (AGENTS.md)"
+    forbidigo:
+      forbid:
+        - pattern: "^fmt\\.Print.*$"
+          msg: "use <project logger>, not fmt.Print (docs/observability.md → Logging)"
+  exclusions:
+    # Existing exemptions only shrink; each states its reason and freeze date
     rules:
-      app-layer:
-        files: ["**/internal/app/**"]
-        deny:
-          - pkg: "gorm.io/gorm"
-            desc: "internal/app must not depend on GORM directly; data access goes service → repository (AGENTS.md)"
-  forbidigo:
-    forbid:
-      - p: "^fmt\\.Print.*$"
-        msg: "use <project logger>, not fmt.Print (docs/develop.md → logging conventions)"
-
-issues:
-  # Existing exemptions only shrink; each states its reason and freeze date
-  exclude-rules:
-    - path: "internal/app/legacy.go"
-      linters: [depguard]
-      text: "gorm"
-      # Existing debt, frozen 2026-07-18, only shrinks
+      - path: "internal/app/legacy.go"
+        linters: [depguard]
+        text: "gorm"
+        # Existing debt, frozen 2026-07-18, only shrinks
 ```
 
 Put the corrective diagnostic in `desc` / `msg`.

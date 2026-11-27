@@ -812,3 +812,23 @@ test('a child launch failure retains the spawn diagnostic', async t => {
   assert.match(result.details.errorMessage, /spawn pi ENOENT/)
   assert.match(result.content[0].text, /spawn pi ENOENT/)
 })
+
+test('a multi-byte character split across output chunks survives intact', async t => {
+  const { root } = useFakePi(t, 'dev-kit-subagent-utf8-')
+  const previous = { out: process.env.FAKE_PI_OUTPUT, err: process.env.FAKE_PI_STDERR, split: process.env.FAKE_PI_SPLIT_UTF8 }
+  process.env.FAKE_PI_OUTPUT = '中文输出'
+  process.env.FAKE_PI_STDERR = '错误输出'
+  process.env.FAKE_PI_SPLIT_UTF8 = '1'
+  t.after(() => {
+    for (const [key, value] of [['FAKE_PI_OUTPUT', previous.out], ['FAKE_PI_STDERR', previous.err], ['FAKE_PI_SPLIT_UTF8', previous.split]]) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  const tool = await loadTool()
+  const result = await tool.execute('call-utf8', { task: 'Report in Chinese', profile: 'read-only' }, undefined, undefined, context(root))
+
+  assert.equal(result.content[0].text, '中文输出')
+  assert.equal(result.details.stderr, '错误输出')
+})

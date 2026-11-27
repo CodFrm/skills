@@ -47,8 +47,6 @@ Create spans at `<external/process/async boundaries>`, propagate context through
 3. Filter one operation by correlation id.
 4. Put only deciding redacted lines in the report and cross-check with `<database/read-only endpoint/output file>`.
 
-For background/cross-process behaviour, a specific log/metric/data change is evidence; absence of errors is not.
-
 ## Common investigation commands
 
 ```bash

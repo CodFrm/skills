@@ -296,7 +296,8 @@ describe("guardrail lint rules", () => {
       ['<div className="bg-red-500" />', "palette class name"],
       ['<div className="dark:bg-gray-800" />', "with a variant prefix"],
       ["const c = `bg-blue-500 ${x}`;", "template string"],
-      ['<div className="bg-[#fff]" />', "arbitrary hex value"],
+      // 1a does not match arbitrary hex values; with 1b, assert '<div className="bg-[#fff]" />'
+      // under that rule's own id.
     ])("catches %s (%s)", (code) => {
       expect(ruleIdsAt(code, "src/pages/foo.tsx")).toContain(RULE);
     });

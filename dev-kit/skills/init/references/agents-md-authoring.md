@@ -17,5 +17,3 @@ Keep a principle only when it is:
 - tied to a concrete repository seam/path/interface;
 - supported by a non-obvious reason;
 - tagged `enforced by <gate>` only after that gate is verified, otherwise `review-only`.
-
-Keep only user-selected or scan-supported principles, written in project vocabulary.

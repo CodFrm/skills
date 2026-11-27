@@ -302,7 +302,8 @@ test('check calls an off-vocabulary state value an error, on its line', () => {
 
 test('check calls an improvised key a note and does not descend into it', () => {
   const { errors, notes } = checkPlan(load('2026-08-01-dev-kit-evals.yaml'))
-  assert.deepEqual(lines(errors), [465, 465])
+  // 347 is a task model outside the tier vocabulary; 475 is a fixes list past the cap.
+  assert.deepEqual(lines(errors), [347, 465, 465, 475])
   // delivery_caveats, wrapup_spec, status_note — and nothing from inside them or from the
   // hand-shaped entries under review.fixes.
   assert.deepEqual(lines(notes), [453, 466, 474])
@@ -1200,6 +1201,41 @@ test('plan context --add appends one entry, leaving the rest of the file untouch
   assert.deepEqual(context.items.map(i => i.text), ['A verified fact at src/a.js:12', 'A second verified fact'])
 })
 
+test('plan changes --add appends to the template\'s empty list, converting its [] line', async () => {
+  const cwd = project({ tpl: 'conforming.yaml' })
+  const file = path.join(cwd, '.dev-kit', 'plans', 'tpl.yaml')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('\ntasks:', '\nchanges: []\n\ntasks:'))
+  const before = fs.readFileSync(file, 'utf8')
+  const first = await run(cwd, ['changes', '--add', '3: files += src/b.js — needs the shared registry', '--plan', 'tpl'])
+  assert.equal(first.err, '')
+  assert.equal(first.code, 0)
+  const second = await run(cwd, ['changes', '--add', '4 replaced by 6, 7', '--plan', 'tpl'])
+  assert.equal(second.code, 0)
+  const after = fs.readFileSync(file, 'utf8')
+  assert.equal(after, before.replace('changes: []\n', 'changes:\n  - "3: files += src/b.js — needs the shared registry"\n  - 4 replaced by 6, 7\n'))
+  assert.deepEqual(checkPlan(parsePlan(after)).notes, [])
+})
+
+test('plan changes --add on a plan without the key adds it above tasks, leaving the rest untouched', async () => {
+  const cwd = project({ live: 'conforming.yaml' })
+  const file = path.join(cwd, '.dev-kit', 'plans', 'live.yaml')
+  const before = fs.readFileSync(file, 'utf8')
+  const { code, err } = await run(cwd, ['changes', '--add', 'task 2 split into 2 and 3', '--plan', 'live'])
+  assert.equal(err, '')
+  assert.equal(code, 0)
+  const after = fs.readFileSync(file, 'utf8')
+  assert.equal(after, before.replace('\ntasks:', '\nchanges:\n  - task 2 split into 2 and 3\n\ntasks:'))
+  const changes = entryOf(parsePlan(after).root, 'changes').value
+  assert.deepEqual(changes.items.map(i => i.text), ['task 2 split into 2 and 3'])
+})
+
+test('plan changes needs --add', async () => {
+  const cwd = project({ live: 'conforming.yaml' })
+  const { code, err } = await run(cwd, ['changes', '--plan', 'live'])
+  assert.equal(code, 1)
+  assert.match(err, /--add/)
+})
+
 test('plan context needs --add', async () => {
   const cwd = project({ live: 'conforming.yaml' })
   const { code, err } = await run(cwd, ['context', '--plan', 'live'])
@@ -1670,4 +1706,52 @@ test('devkit help names every plan subcommand the CLI accepts, and no others', a
 
   const help = execFileSync(process.execPath, [BIN, 'help'], { encoding: 'utf8' })
   assert.deepEqual([...help.matchAll(/^ +devkit plan ([a-z]+)/gm)].map(m => m[1]).sort(), subs)
+})
+
+// --- review-round regressions ------------------------------------------------------------------
+
+test('double-quoted values decode the YAML escape set, and an unknown escape is refused', () => {
+  const goal = text => textOf(parsePlan(`goal: ${text}\n`).root, 'goal')
+  assert.equal(goal('"a\\tb"'), 'a\tb')
+  assert.equal(goal('"x\\u2192y"'), 'x→y')
+  assert.equal(goal('"cr\\rx"'), 'cr\rx')
+  assert.equal(goal('"\\x41\\U0001F600"'), 'A😀')
+  assert.equal(goal('"q\\"\\\\"'), 'q"\\')
+  assert.throws(() => goal('"bad\\q"'), PlanError)
+  assert.throws(() => goal('"short\\u12"'), PlanError)
+})
+
+test('the model and axis vocabularies match the plan template in writing-plans', () => {
+  const skill = fs.readFileSync(path.join(__dirname, '..', 'skills', 'writing-plans', 'SKILL.md'), 'utf8')
+  const words = key => new RegExp(`^\\s*${key}:\\s+\\S+\\s+#\\s*(.+)$`, 'm').exec(skill)[1]
+    .split(';')[0].split('|').map(s => s.trim()).filter(s => /^[a-z]+$/.test(s) && s !== 'null')
+  assert.deepEqual(words('model'), VOCAB.model)
+  assert.deepEqual(words('axis'), VOCAB.reviewAxis)
+})
+
+test('check refuses a model id in place of a tier, and more fixes than the cap', () => {
+  const doc = parsePlan([
+    'spec: docs/specs/x.md', 'status: running', 'mode: subagent', 'worktree: none: test', 'goal: g', 'context: []',
+    'tasks:', '  - id: 1', '    goal: g', '    deps: []', '    files: [a]', '    model: gpt-5', '    interfaces: null',
+    '    status: todo', '    commit: null', '    note: null',
+    '  - id: 2', '    goal: g', '    deps: []', '    files: [b]', '    model: null', '    interfaces: null',
+    '    status: todo', '    commit: null', '    note: null',
+    'review:', '  status: running', '  axis: code', '  head: abc', '  receipt: r', '  fixes: [a, b, c]', '  note: null',
+    'verification:', '  status: pending', '  report: null', '  head: null', '  note: null', '',
+  ].join('\n'))
+  const errors = checkPlan(doc).errors.map(e => e.message).join('\n')
+  assert.match(errors, /task 1: model: "gpt-5" is not one of cheap, mid, strong/)
+  assert.doesNotMatch(errors, /task 2: model/)
+  assert.match(errors, /review\.fixes: 3 entries, more than the 2 wrap-up passes allow/)
+})
+
+test('plan task clears commit and note with null flags', async () => {
+  const cwd = project({ live: 'conforming.yaml' })
+  const file = path.join(cwd, '.dev-kit', 'plans', 'live.yaml')
+  const id = textOf(taskNodes(parsePlan(fs.readFileSync(file, 'utf8')))[0], 'id')
+  assert.equal((await run(cwd, ['task', id, '--commit', 'abc1234', '--note', 'x', '--plan', 'live'])).code, 0)
+  assert.equal((await run(cwd, ['task', id, '--commit', 'null', '--note', 'null', '--plan', 'live'])).code, 0)
+  const task = taskNode(parsePlan(fs.readFileSync(file, 'utf8')), id)
+  assert.equal(entryOf(task, 'commit').value.text, null)
+  assert.equal(entryOf(task, 'note').value.text, null)
 })

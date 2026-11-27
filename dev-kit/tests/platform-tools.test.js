@@ -139,6 +139,25 @@ test('executing-plans closes both incomplete-return causes with one shared send-
   assert.doesNotMatch(limits, /Implementer-declared shortfall/)
 })
 
+test('mid-run plan changes are the main session\'s; only spec-changing decisions stop for the user', () => {
+  const skill = readRoot('dev-kit/skills/executing-plans/SKILL.md')
+  const amend = section(skill, 'Amending the plan')
+  assert.match(amend, /without asking: widen `files`; change a not-`done` task's goal, deps, model or interfaces; add, split, merge or remove tasks/)
+  assert.match(amend, /widens no security, money or permission boundary/)
+  assert.match(amend, /Append one `changes` entry per amendment/)
+
+  const limits = section(skill, 'When to stop, and when not to')
+  assert.match(limits, /Stop for a decision that changes the spec:/)
+  assert.doesNotMatch(limits, /task-shape/)
+  assert.match(limits, /continue without a plan re-approval/)
+  assert.match(limits, /\| `blocked` task \| one replacement:[^|]*a replacement is never replaced \| task `blocked` \|/)
+
+  const writing = readRoot('dev-kit/skills/writing-plans/SKILL.md')
+  assert.doesNotMatch(writing, /remain frozen until the user approves a recut|decomposes differently than approved/)
+  assert.match(section(readRoot('dev-kit/skills/executing-plans/references/task-prompts.md'), 'Implementer'),
+    /if the task needs another path, return\s+`missing context` naming each path and why/)
+})
+
 test('the loop names who implements in inline mode', () => {
   const loop = section(readRoot('dev-kit/skills/executing-plans/SKILL.md'), 'The loop')
   assert.match(loop, /In `inline` mode the main session is the implementer, against the same prompt and the same structured return\./)

@@ -21,6 +21,7 @@ const HELP = `dev-kit — optional local helper
   devkit plan task <id>            Write that task's --status, --commit or --note
   devkit plan review               Write --status, or append a --fix <sha> to fixes
   devkit plan context              Append --add <text> as a context entry
+  devkit plan changes              Append --add <text> as a plan amendment entry
   devkit plan verification         Write --status, --report, --head or --note
   devkit project add <path> [--name <n>]  Register a project directory in the user registry
   devkit project list                    List registered projects, "name  root" per line
