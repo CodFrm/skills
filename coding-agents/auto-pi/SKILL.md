@@ -80,7 +80,8 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
   --cwd /abs/repo-or-worktree \
   --prompt-file /tmp/auto-pi/prompts/foo.md \
   --name foo)
-# 用 Bash 的 run_in_background 挂一个 wait，结束时收到通知（可以一次 wait 多个 run_dir）
+# 用 Bash 的 run_in_background 挂一个 wait，结束时收到通知（可以一次 wait 多个 run_dir）；
+# 它的输出已含每个运行的 summary，不要再跑一遍 summary
 ~/.agents/skills/auto-pi/scripts/auto-pi.py wait "$RD"
 ```
 
@@ -100,7 +101,11 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
 - 常用参数：`--thinking low|medium|high`（默认 medium，和评测时一致；调研、批量、简单改动用 `low` 更快；受 `max_thinking` 限制）、
   `--timeout 秒`（单次尝试，默认 1800）、`--avoid 别名`（审查时排除实现者）。
 - 运行目录默认 `/tmp/auto-pi/<时间>-<name>/`：`run.json`、`result.json`、每次尝试的
-  `attempt-N-<别名>/{start.json,events.jsonl,stderr.log,final.md,attempt.json}`（`start.json` 是续接要用的启动参数）。事后看汇总：`auto-pi summary <run_dir>`；`--detach` 的运行另有 `progress.log`。`wrapper.pid`、`run.lock`（包装进程全程持有的锁，别删）和每次尝试的 `pi.pid` 每个运行都有。
+  `attempt-N-<别名>/{start.json,events.jsonl,stderr.log,final.md,attempt.json}`（`start.json` 是续接要用的启动参数）。没看过 `wait` / 前台 `run` 的输出时，才用 `auto-pi summary <run_dir>` 看汇总。`progress.log`（逐条事件的脱敏日志）、`wrapper.pid`、`run.lock`（包装进程全程持有的锁，别删）和每次尝试的 `pi.pid` 每个运行都有。
+- **看进度**用 `status` 和 `tail -n 20 <run_dir>/progress.log`。**不要直接读 `events.jsonl`**：单行就可能有几 MB，
+  `tail`、`grep` 按行截取也会撑爆上下文。确实要排查时，写脚本只取需要的字段，并限制输出的总字符数。
+- **最终回复**超过 8000 字符时，`run` / `wait` / `summary` 只打印首尾，全文在提示的 `final.md` 里：缺哪段按字符范围
+  分段读。`review` 的 JSON 被省略后不完整，要用脚本从 `final.md` 解析，不能只看打印出来的部分。
 
 **汇报进度：** 只说 `status`、`progress.log`、工作区 diff 里看得到的：刚完成什么、有没有重试 / 压缩 / 报错；
 没有新事件就直说没有。没挂 `wait` 或定时检查时，不要承诺会主动汇报。
@@ -110,7 +115,7 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
 分别停 `wrapper.pid` 和 `pi.pid`。发现 pi 越界或在做破坏性操作，也这样立刻停，再查 diff 和工作区外的影响；
 回滚前先分清并保住用户原有的改动。
 
-**兜底规则（脚本自动执行）：** 某次尝试报 API 错误、超时、非零退出、没有最终回复或模型退化时——
+**兜底规则（脚本自动执行）：** 某次尝试报 API 错误、超时、非零退出、没有最终回复、输出被截断（`last_stop` 为 `length`）或模型退化时——
 只读任务直接换下一个模型；写任务只有在**还没改过工作区**时才换。已经改过工作区时不换模型，但同一会话
 可以接着干：
 

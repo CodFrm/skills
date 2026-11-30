@@ -40,6 +40,8 @@ def msg(stop, text="", **kw):
          "content": [{"type": "text", "text": text}] if text else [], **kw})
 resumed = opt("--session")
 what = os.environ["FAKE_RESUME" if resumed else "FAKE_FIRST"]
+if what == "m1-length":     # 只有第一个模型的回复被截断
+    what = "length" if opt("--model") == "fake/one" else "ok"
 emit(type="session", id="@SID@")
 if not resumed:
     d = os.path.join(os.environ["PI_CODING_AGENT_SESSION_DIR"], "proj")
@@ -60,9 +62,18 @@ if what.endswith("429"):
     msg("error", errorMessage="429 rate limit")
     emit(type="agent_settled")
     sys.exit(1)
+if what == "write-length":  # 改过文件、pi 自己重试过一次 429，最后回复撞上输出上限
+    open("changed.txt", "w").write("x")
+    emit(type="tool_execution_end", toolName="write", isError=False)
+    msg("error", errorMessage="429 rate limit")
+if what.endswith("length"):
+    time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+    msg("length", "half an answ")
+    emit(type="agent_settled")
+    sys.exit(0)
 if what == "ok":
     time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
-    msg("stop", "all done")
+    msg("stop", os.environ.get("FAKE_TEXT", "all done"))
     emit(type="agent_settled")
     sys.exit(0)
 if what == "abort-exit0":   # 收到 SIGTERM 后记一条 aborted（带半截文字）再以 0 退出
@@ -448,6 +459,114 @@ class RosterTest(Base):
         for cls in ("research", "implement", "bugfix", "hard", "review", "bulk"):
             p = self.cli("pick", cls)
             self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+
+
+class ForegroundBase(Base):
+    def run_fg(self, mode: str = "research", *extra: str, **env: str) -> subprocess.CompletedProcess:
+        return self.cli("run", "--class", "implement" if mode == "write" else "research", "--mode", mode,
+                        "--cwd", str(self.repo), "--prompt-file", str(self.root / "prompt.md"),
+                        "--run-dir", str(self.run_dir), "--name", "t", *extra, **env)
+
+    def progress(self) -> str:
+        return (self.run_dir / "progress.log").read_text(encoding="utf-8")
+
+
+class OutputTest(ForegroundBase):
+    """命令的 stdout 会整段进监督者的上下文：只给结论，长度有上限，也不把它引向事件文件。"""
+
+    def test_unfinished_summary_points_to_bounded_progress(self) -> None:
+        self.start()
+        self.wait_ready()
+        out = self.cli("summary", str(self.run_dir)).stdout
+        self.assertNotIn("events.jsonl", out)
+        self.assertIn(f"status {self.run_dir}", out)
+        self.assertIn(f"tail -n 20 {self.run_dir / 'progress.log'}", out)
+
+    def test_unfinished_summary_does_not_point_to_a_missing_progress_log(self) -> None:
+        # 旧版前台运行没有 progress.log
+        self.run_dir.mkdir()
+        out = self.cli("summary", str(self.run_dir)).stdout
+        self.assertIn(f"status {self.run_dir}", out)
+        self.assertNotIn("progress.log", out)
+        self.assertNotIn("events.jsonl", out)
+
+    def test_long_reply_is_clipped_everywhere_but_kept_in_full(self) -> None:
+        text = "HEAD" + "甲" * 9000 + "TAIL"
+        outs = {"run": self.run_fg(FAKE_FIRST="ok", FAKE_TEXT=text).stdout}
+        final = next(self.run_dir.glob("attempt-1-*/final.md"))
+        for cmd in ("summary", "wait"):
+            outs[cmd] = self.cli(cmd, str(self.run_dir)).stdout
+        for cmd, out in outs.items():
+            with self.subTest(cmd=cmd):
+                self.assertIn("HEAD甲", out)
+                self.assertIn("甲TAIL", out)
+                self.assertEqual(8000 - len("HEADTAIL"), out.count("甲"))
+                self.assertIn(str(final), out)
+                self.assertIn(str(len(text)), out)
+        self.assertEqual(text, final.read_text(encoding="utf-8"))
+
+    def test_reply_at_the_limit_is_printed_whole(self) -> None:
+        text = "甲" * 8000
+        out = self.run_fg(FAKE_FIRST="ok", FAKE_TEXT=text).stdout
+        self.assertIn(text, out)
+        self.assertNotIn("final.md", out)
+
+    def test_foreground_run_keeps_per_event_log_out_of_stdout(self) -> None:
+        out = self.run_fg(FAKE_FIRST="ok").stdout
+        self.assertNotIn("tool read", out)
+        self.assertEqual(1, out.count("all done"))
+        self.assertIn("start alias=m1", out)
+        self.assertIn("end alias=m1", out)
+        for line in ("start alias=m1", "tool read ok", "end alias=m1"):
+            self.assertEqual(1, self.progress().count(line), line)
+
+    def test_foreground_resume_keeps_per_event_log_out_of_stdout(self) -> None:
+        self.start()
+        self.kill_both()
+        # 包装进程被杀前不一定来得及记下中断前的事件，所以只看续接新增的部分。
+        before = self.progress()
+        p = self.cli("resume", str(self.run_dir))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertNotIn("tool read", p.stdout)
+        after = self.progress()
+        self.assertTrue(after.startswith(before))
+        self.assertEqual(1, after[len(before):].count("tool read ok"))
+
+    def test_detached_progress_is_not_written_twice(self) -> None:
+        self.start(FAKE_FIRST="ok")
+        self.wait_result()
+        for line in ("start alias=m1", "tool read ok", "end alias=m1"):
+            self.assertEqual(1, self.progress().count(line), line)
+
+
+class TruncatedReplyTest(ForegroundBase):
+    """stopReason=length：回复撞上输出上限，只有半截，不能当最终结果。"""
+
+    def test_falls_back_when_workspace_is_unchanged(self) -> None:
+        for mode in ("research", "write"):
+            with self.subTest(mode=mode):
+                self.run_dir = self.root / f"run-{mode}"
+                p = self.run_fg(mode, FAKE_FIRST="m1-length")
+                r = self.result()
+                self.assertEqual([("m1", False), ("m2", True)], [(x["alias"], x["ok"]) for x in r["attempts"]])
+                self.assertEqual((0, "ok"), (p.returncode, r["status"]))
+                self.assertEqual(1, p.stdout.count("输出被截断"))
+
+    def test_changed_workspace_stops_even_after_an_earlier_429(self) -> None:
+        # Given 写任务改过文件、早先重试过 429，When 最后是截断，Then 不换模型，也不当临时故障自动续接
+        p = self.run_fg("write", "--resume-backoff", "0", FAKE_FIRST="write-length")
+        r = self.result()
+        self.assertEqual((1, "failed"), (p.returncode, r["status"]))
+        self.assertEqual(["m1"], [x["alias"] for x in r["attempts"]])
+        self.assertEqual([], self.resume_calls())
+        self.assertIn("输出被截断", p.stdout)
+
+    def test_is_not_recovered_as_success_without_wrapper(self) -> None:
+        self.start(FAKE_FIRST="write-length", FAKE_DELAY="1.5")
+        wait_for(lambda: list(self.run_dir.glob("attempt-1-*/pi.pid")), what="pi.pid")
+        self.kill(self.run_dir / "wrapper.pid")
+        wait_for(lambda: self.state() not in ("running", "orphan-running"), what="补出结果")
+        self.assertEqual("failed", self.state())
 
 
 class HelpersTest(unittest.TestCase):

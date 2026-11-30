@@ -13,7 +13,8 @@
 杀掉它；pi 的事件直接写进文件而不是管道，所以即使包装进程意外死掉，pi 也能把活干完，status 会据事件
 文件补出结果。
 
-stdout 只打印脱敏进度（工具名、成败、最终回复），不打印提示词、思考内容、工具参数与结果。
+stdout 会进监督者的上下文，只打印关键节点和最终回复（过长时只留首尾）；逐条事件（工具名、成败）写进
+progress.log。两处都不打印提示词、思考内容、工具参数与结果。
 """
 from __future__ import annotations
 
@@ -54,6 +55,8 @@ INTERRUPT_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTER
 INTERRUPT_CODES = {-s for s in INTERRUPT_SIGNALS} | {128 + s for s in INTERRUPT_SIGNALS}
 # 包装进程死后由 status / wait 代管超时：SIGTERM 后过这么多秒还没退出就 SIGKILL。
 ORPHAN_KILL_GRACE = 5
+# 汇总里每个运行最多打印这么多字符的最终回复，全文在 final.md。
+FINAL_PRINT_LIMIT = 8000
 LOCK_FD_ENV = "AUTO_PI_LOCK_FD"
 CONTINUE_PROMPT = (
     "Continue the same task from where you stopped; the previous response was interrupted by {why}. "
@@ -229,6 +232,9 @@ class Tally:
                 return f"api_error {self.error}"
             if self.last_stop == "aborted":
                 return "aborted"  # 写到一半被停：带着的文字只是半截，不能当最终回复
+            if self.last_stop == "length":
+                self.final = text_of(m)  # 只有半截：留着供查看，但这次尝试算失败
+                return f"truncated {one_line(self.final, 300)}"
             if self.last_stop not in ("toolUse", ""):
                 t = text_of(m)
                 if t:
@@ -255,8 +261,17 @@ class Tally:
         }
 
 
-def log(msg: str) -> None:
-    print(f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+def log(run_dir: Path, msg: str, echo: bool = True) -> None:
+    """写进 progress.log；echo 时也打印到 stdout。--detach 时 stdout 就是 progress.log，只写一次。"""
+    line = f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}"
+    with open(run_dir / "progress.log", "a", encoding="utf-8") as f:
+        try:
+            same = os.path.samestat(os.fstat(f.fileno()), os.fstat(sys.stdout.fileno()))
+        except (OSError, ValueError):  # stdout 被换成了没有 fd 的对象
+            same = False
+        f.write(line + "\n")
+    if echo and not same:
+        print(line, flush=True)
 
 
 def capped_thinking(entry: dict[str, Any], level: str) -> str:
@@ -268,8 +283,9 @@ def capped_thinking(entry: dict[str, Any], level: str) -> str:
 
 
 def is_transient(res: dict[str, Any]) -> bool:
-    """API 临时故障（限流、5xx、断连）；我们自己的超时、模型退化与外部中断不算。"""
-    if res.get("timeout") or res.get("degenerate") or res.get("interrupted"):
+    """API 临时故障（限流、5xx、断连）；我们自己的超时、模型退化、输出被截断与外部中断不算。"""
+    # 截断要单独排除：error 里可能还留着 pi 自己重试成功过的 429。
+    if res.get("timeout") or res.get("degenerate") or res.get("interrupted") or res.get("last_stop") == "length":
         return False
     err = str(res.get("error") or "").lower()
     return bool(err) and any(m in err for m in TRANSIENT_MARKERS)
@@ -397,7 +413,7 @@ def attempt(alias: str, entry: dict[str, Any], a: argparse.Namespace, prompt: st
     tally = Tally()
     fp_before = workspace_fingerprint(a.cwd) if a.mode == "write" else None
     t0 = time.time()
-    log(f"start alias={alias} model={entry['model']} mode={a.mode} thinking={thinking} cwd={a.cwd}"
+    log(adir.parent, f"start alias={alias} model={entry['model']} mode={a.mode} thinking={thinking} cwd={a.cwd}"
         + (f" resume={session}" if session else ""))
     # 启动参数先落盘：包装进程随时可能被杀，续接和代管超时只能靠这份记录。
     write_json(adir / "start.json", {
@@ -443,7 +459,7 @@ def attempt(alias: str, entry: dict[str, Any], a: argparse.Namespace, prompt: st
                     if isinstance(ev, dict):
                         line = tally.feed(ev)
                         if line:
-                            log(line)
+                            log(adir.parent, line, echo=False)
                         if tally.degenerate and proc.poll() is None:
                             stop()  # 退化的回复会一直刷到输出上限，越早停越省
                     continue
@@ -458,7 +474,7 @@ def attempt(alias: str, entry: dict[str, Any], a: argparse.Namespace, prompt: st
                         if isinstance(ev, dict):
                             line = tally.feed(ev)
                             if line:
-                                log(line)
+                                log(adir.parent, line, echo=False)
                     break
                 time.sleep(0.2)
         rc = proc.wait()
@@ -477,7 +493,7 @@ def attempt(alias: str, entry: dict[str, Any], a: argparse.Namespace, prompt: st
         **tally.as_dict(),
     }
     res["session"] = tally.session or session
-    failed = (rc != 0 or timed_out.is_set() or tally.last_stop in ("error", "aborted") or not tally.final
+    failed = (rc != 0 or timed_out.is_set() or tally.last_stop in ("error", "aborted", "length") or not tally.final
               or bool(tally.degenerate))
     res["ok"] = not failed
     res["interrupted"] = (failed and not timed_out.is_set() and not tally.degenerate
@@ -488,9 +504,10 @@ def attempt(alias: str, entry: dict[str, Any], a: argparse.Namespace, prompt: st
     res["thinking"] = thinking
     (adir / "final.md").write_text(tally.final, encoding="utf-8")
     write_json(adir / "attempt.json", res)
-    log(f"end alias={alias} ok={res['ok']} rc={rc} sec={res['seconds']} mutated={res['mutated']}"
+    log(adir.parent, f"end alias={alias} ok={res['ok']} rc={rc} sec={res['seconds']} mutated={res['mutated']}"
         + (" timeout" if res["timeout"] else "") + (" interrupted" if res["interrupted"] else "") + (f" error={tally.error}" if tally.error else "")
-        + (f" degenerate={tally.degenerate}" if tally.degenerate else ""))
+        + (f" degenerate={tally.degenerate}" if tally.degenerate else "")
+        + (" truncated" if tally.last_stop == "length" else ""))
     return res
 
 
@@ -576,7 +593,8 @@ def recover_attempt(adir: Path) -> dict[str, Any]:
     t = replay(adir)
     timeout = (adir / "orphan-timeout").exists()
     # 没走到 settled 就是没跑完：之前哪怕有过一段回复，后面也可能还在干活，不能当成完成。
-    ok = t.settled and bool(t.final) and t.last_stop not in ("error", "aborted") and not timeout and not t.degenerate
+    ok = (t.settled and bool(t.final) and t.last_stop not in ("error", "aborted", "length") and not timeout
+          and not t.degenerate)
     interrupted = not ok and not timeout and not t.degenerate and (not t.settled or t.last_stop == "aborted")
     return {"alias": start.get("alias") or adir.name.split("-", 2)[-1], "model": start.get("model"), "rc": None,
             "timeout": timeout, "seconds": None, **t.as_dict(), "session": t.session or start.get("session", ""),
@@ -754,7 +772,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     if a.model:
         chain = [resolve(roster, a.model)]
         if status_of(chain[0][1]) == "expired":
-            log(f"warning: {chain[0][0]} 已过期（{chain[0][1].get('expires')}），按指定仍尝试")
+            log(run_dir, f"warning: {chain[0][0]} 已过期（{chain[0][1].get('expires')}），按指定仍尝试")
         if not a.no_fallback:
             chain += [c for c in candidates(roster, a.cls, set(filter(None, a.avoid.split(","))))
                       if c[0] != chain[0][0]]
@@ -771,7 +789,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     meta = {"class": a.cls, "mode": a.mode, "cwd": a.cwd, "name": a.name, "prompt_file": str(Path(a.prompt_file).resolve()),
             "chain": [c[0] for c in chain], "started_at": dt.datetime.now().astimezone().isoformat()}
     (run_dir / "run.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"run_dir={run_dir} chain={' > '.join(c[0] for c in chain)}")
+    log(run_dir, f"run_dir={run_dir} chain={' > '.join(c[0] for c in chain)}")
 
     attempts: list[dict[str, Any]] = []
     for i, (alias, entry) in enumerate(chain, 1):
@@ -780,13 +798,13 @@ def cmd_run(a: argparse.Namespace) -> int:
         if res["ok"]:
             break
         if res["interrupted"]:
-            log("stop: pi 被外部中断，不换模型；由监督者检查后用 resume 续接")
+            log(run_dir, "stop: pi 被外部中断，不换模型；由监督者检查后用 resume 续接")
             break
         if a.mode == "write" and any(x["mutated"] for x in attempts):
-            log("stop: 已经改过工作区，不自动换模型；由监督者看 diff 决定续接（--session）还是回滚重派")
+            log(run_dir, "stop: 已经改过工作区，不自动换模型；由监督者看 diff 决定续接（--session）还是回滚重派")
             break
         if i < len(chain):
-            log(f"fallback: {alias} 失败且未改动工作区，换 {chain[i][0]}")
+            log(run_dir, f"fallback: {alias} 失败且未改动工作区，换 {chain[i][0]}")
     return finish(run_dir, meta, attempts)
 
 
@@ -808,12 +826,12 @@ def attempt_with_resumes(alias: str, entry: dict[str, Any], a: argparse.Namespac
         if is_transient(res) and resumes < a.max_resumes:
             wait = backoff[min(resumes, len(backoff) - 1)] if backoff else 60
             resumes += 1
-            log(f"resume: API 临时故障（{res['error'][:80]}），{wait}s 后续接同一会话（第 {resumes}/{a.max_resumes} 次）")
+            log(run_dir, f"resume: API 临时故障（{res['error'][:80]}），{wait}s 后续接同一会话（第 {resumes}/{a.max_resumes} 次）")
             time.sleep(wait)
             why, level = "a transient API error", thinking
         elif res.get("degenerate") and degenerate_resumes < 1:
             degenerate_resumes += 1
-            log(f"resume: 模型退化（{res['degenerate']}），降到 thinking=low 续接同一会话一次")
+            log(run_dir, f"resume: 模型退化（{res['degenerate']}），降到 thinking=low 续接同一会话一次")
             why, level = "a degenerate response", "low"
         else:
             break
@@ -947,7 +965,7 @@ def cmd_resume(a: argparse.Namespace) -> int:
         mode=meta["mode"], cwd=meta["cwd"], name=meta["name"], thinking=plan["thinking"], timeout=plan["timeout"],
         session="", no_context_files=plan["no_context_files"], max_resumes=plan["max_resumes"],
         resume_backoff=plan["resume_backoff"])
-    log(f"resume: run_dir={run_dir} session={prev['session']} model={plan['entry']['model']}")
+    log(run_dir, f"resume: run_dir={run_dir} session={prev['session']} model={plan['entry']['model']}")
     prompt = RESUME_PROMPT.format(check=RESUME_CHECK[meta["mode"]])
     n = attempt_no(attempt_dirs(run_dir)[-1]) + 1
     new = attempt_with_resumes(plan["alias"], plan["entry"], args, prompt, run_dir, n,
@@ -963,10 +981,20 @@ def archive_result(run_dir: Path) -> None:
         os.replace(res_f, run_dir / f"result-before-resume-{k}.json")
 
 
+def clip_final(text: str, path: Path) -> str:
+    if len(text) <= FINAL_PRINT_LIMIT:
+        return text
+    half = FINAL_PRINT_LIMIT // 2
+    return (f"{text[:half]}\n\n[... 回复共 {len(text)} 字符，此处省略中间 {len(text) - 2 * half} 字符；"
+            f"全文：{path} ...]\n\n{text[-half:]}")
+
+
 def print_summary(run_dir: Path) -> None:
     rf = run_dir / "result.json"
     if not rf.exists():
-        print(f"auto-pi: {run_dir} 还没跑完（没有 result.json）；进度看 attempt-*/events.jsonl")
+        progress = run_dir / "progress.log"
+        print(f"auto-pi: {run_dir} 还没有 result.json；看状态：auto-pi.py status {run_dir}"
+              + (f"；看进度：tail -n 20 {progress}" if progress.exists() else ""))
         return
     r = json.loads(rf.read_text(encoding="utf-8"))
     print("=" * 60)
@@ -977,13 +1005,15 @@ def print_summary(run_dir: Path) -> None:
         print(f"  - {at['alias']}: ok={at['ok']} rc={at['rc']} {at['seconds']}s tools_ok={at['tools_ok']} "
               f"tools_err={at['tools_err']} usage={at['usage']} cost=${at['cost_usd']}"
               + (f" error={at['error']}" if at['error'] else "") + (" TIMEOUT" if at['timeout'] else "")
-              + (f" DEGENERATE({at['degenerate']})" if at.get('degenerate') else ""))
+              + (f" DEGENERATE({at['degenerate']})" if at.get('degenerate') else "")
+              + (" 输出被截断" if at.get("last_stop") == "length" else ""))
     if status == "interrupted":
         print("被外部中断、没做完。先看 diff 和残留进程，确认没人接手后续接："
               f"auto-pi.py resume --detach {run_dir}")
     last = attempt_dirs(run_dir)[-1] / "final.md"
     print("-" * 60)
-    print(last.read_text(encoding="utf-8") if last.exists() and last.stat().st_size else "(no final message)")
+    text = last.read_text(encoding="utf-8") if last.exists() else ""
+    print(clip_final(text, last) if text else "(no final message)")
 
 
 def cmd_summary(a: argparse.Namespace) -> int:
