@@ -19,6 +19,7 @@ In `subagent` mode the main session dispatches every safe implementation task in
 | Recorded state | Resume action |
 |---|---|
 | task `doing` | Recover its SHA mechanically. If ambiguous, dispatch one read-only scout at `cheap` that identifies the commit without judging it. Commit found → `done`; no commit or inconclusive scout → `todo`. Never re-run an implementer whose commit exists. |
+| every task `done`, review `pending` | Enter [wrap-up](#wrap-up-two-independent-writable-axes). |
 | `review.running` | Validate the receipt and route it, or resume that recorded axis against `review.head`. A lost invocation is not a new pass. |
 | `review.passed`, verification `pending` | Ask [the verification question](#runtime-verification-the-main-session-drives-it). |
 | verification `running` | Resume the same evidence set for requirements without verdicts. |
@@ -34,7 +35,7 @@ collect ready tasks
   → implement with TDD; debug faults first
   → record command, exit code and deciding observation for every goal part
   → commit and mark each task done
-  → run the full suite
+  → check affected tests
   → repeat
 ```
 
@@ -53,7 +54,21 @@ Route each structured return before selecting more work:
 
 A task leaves `doing` only after the main session records one command, exit code and deciding observation for each part of the task goal; only a [resumed](#resume-state) task leaves without it. A return that declares a goal part incomplete, or leaves one without that record, goes back for the named gap through the [send-back prompt](references/task-prompts.md#send-back); both causes draw on that single send-back, and another incomplete return blocks the task. In neither mode may the main session inspect code or diffs to complete this evidence.
 
-Write `done` after each completion. Run the full suite after a single task, or once every member of a concurrent batch is routed — mid-batch the shared tree still holds siblings' unfinished work; diagnose red before selecting more work. After the loop, any `blocked` task sets plan `status: stopped`; report its note and do not enter wrap-up.
+Write `done` after each completion. A single task's implementer runs its affected tests; once every member of a concurrent batch is routed, the main session runs their returned affected-test commands — mid-batch the shared tree still holds siblings' unfinished work. Diagnose red before selecting more work, as at a [full-suite gate](#full-suite-gates). After the loop, any `blocked` task sets plan `status: stopped`; report its note and do not enter wrap-up.
+
+## Full-suite gates
+
+The main session owes a green full suite at each gate:
+
+| Gate | On red |
+|---|---|
+| after a task or batch, only when a return's affected tests are `unbounded` or missing | diagnose before selecting more work |
+| every task `done`, before the first wrap-up axis | diagnose before entering wrap-up |
+| both axes complete, before review `passed` | review and plan `stopped` |
+
+Where the gate says diagnose, use [`systematic-debugging`](../systematic-debugging/SKILL.md), [amend](#amending-the-plan) in a task for any code fix, then meet the gate again.
+
+Reuse plan `suite` instead of running only when `git rev-parse HEAD^{tree}` equals its tree, the working tree is clean, and the command and the round workspace's installed dependencies and the ignored configuration the suite reads are unchanged since that run. Only the main session's own run sets `suite`: on green with the tree clean before and after, the tree hash, command, exit code and deciding observation; on red, `null`. Add the key above `tasks` to a plan without it.
 
 ## Amending the plan
 
@@ -83,9 +98,9 @@ These limits are final:
 
 ## Wrap-up: two independent writable axes
 
-Enter only when every task is `done`. Require `.dev-kit/reviews/<slug>/` and the [runtime evidence directory](references/runtime-verification.md#before-running) to resolve as ignored; add a missing rule through the normal implementation path.
+Enter only when every task is `done`. Require `.dev-kit/reviews/<slug>/` and the [runtime evidence directory](references/runtime-verification.md#before-running) to resolve as ignored; add a missing rule through the normal implementation path. Then meet the pre-axis [full-suite gate](#full-suite-gates).
 
-Run the axes serially at `strong`. Each axis gets exactly one writable pass that reviews the whole branch, fixes its own findings, reviews its own fixes, runs the full suite and makes at most one commit:
+Run the axes serially at `strong`. Each axis gets exactly one writable pass that reviews the whole branch, fixes its own findings, reviews its own fixes, runs the full suite if it changed a tracked file and makes at most one commit:
 
 | Axis | Reads and owns |
 |---|---|
@@ -94,9 +109,9 @@ Run the axes serially at `strong`. Each axis gets exactly one writable pass that
 
 Before each axis require a clean tree and record `review.running`, axis, pre-dispatch HEAD and ignored receipt path. [wrap-up-prompts.md](references/wrap-up-prompts.md) and [prompts.md](references/prompts.md#writable-wrap-up-axis) own its prompt and receipt. Never merge axes or pass conclusions between them.
 
-On return or resume, require a matching receipt, final HEAD, clean tree, every finding/action and required-suite command evidence; rerun that suite. A blocked or invalid receipt, dirty tree or red suite stops review and plan. Do not replace the axis, dispatch a fixer or finish it in the main session.
+On return or resume, require a matching receipt, final HEAD, clean tree, every finding/action, and green full-suite evidence when final HEAD differs from `review.head`. A blocked or invalid receipt or a dirty tree stops review and plan. Do not replace the axis, dispatch a fixer or finish it in the main session.
 
-A valid pass completes the axis whether or not it changed code; append a changed final HEAD to `review.fixes`. Never dispatch the same axis again to re-check its own fixes. Spec completion advances to a freshly recorded code axis. Code completion sets review `passed`, clears its active fields, then puts [the verification question](#runtime-verification-the-main-session-drives-it) to the user.
+A valid pass completes the axis whether or not it changed code; append a changed final HEAD to `review.fixes`. Never dispatch the same axis again to re-check its own fixes. Spec completion advances to a freshly recorded code axis. Code completion meets the final [full-suite gate](#full-suite-gates), sets review `passed`, clears its active fields, then puts [the verification question](#runtime-verification-the-main-session-drives-it) to the user.
 
 ## Runtime verification: the main session drives it
 

@@ -28,7 +28,7 @@ Never implement on `main` or `master`. Reuse an existing linked worktree for the
 
 Enter only after both review-and-fix axes finish and runtime verification has run or the user declined it.
 
-1. Run the full suite on the exact delivery tree; stop on red.
+1. Require a green full suite on the exact delivery tree, run or reused under [`executing-plans`](../executing-plans/SKILL.md#full-suite-gates); stop on red.
 2. Return the session to the original checkout, then copy the round's plan, reviews, artifacts and runtime evidence into it. Overwrite nothing: report a differing destination file and stop. Once the workspace is removed this is the only copy.
 3. Resolve the baseline from remote/default-branch evidence and Git history; ask only if evidence cannot settle it. Report the baseline and commit count.
 4. Report every non-hold, blocked task, standing finding and unobserved requirement, explicitly stating when none remain.
@@ -38,7 +38,7 @@ Enter only after both review-and-fix axes finish and runtime verification has ru
    3. Leave the branch and worktree in place.
 6. Execute only the selection:
    - PR: push, open it by repository convention, include step 4's verdicts, report the URL and retain the worktree for feedback.
-   - Merge: merge locally, rerun the full suite on the result and stop without cleanup on red.
+   - Merge: merge locally and require a green full suite on the result under step 1's rule, without writing the delivered plan; stop without cleanup on red.
    - Leave: report the exact branch and worktree paths.
 
 ### Cleanup and feedback

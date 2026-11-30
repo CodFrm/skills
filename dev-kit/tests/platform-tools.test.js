@@ -223,6 +223,41 @@ test('a wrap-up axis reviews its own fixes inside its single pass', () => {
   assert.doesNotMatch(wrapUpPrompts, /Same-axis confirmation|Do not change tracked files, the index or HEAD/)
 })
 
+test('a full suite is owed at gates, not after every task, and reused only on the main session\'s own green tree', () => {
+  const skill = readRoot('dev-kit/skills/executing-plans/SKILL.md')
+  const gates = section(skill, 'Full-suite gates')
+  assert.match(gates, /\| after a task or batch, only when a return's affected tests are `unbounded` or missing \|/)
+  assert.match(gates, /\| every task `done`, before the first wrap-up axis \|/)
+  assert.match(gates, /\| both axes complete, before review `passed` \| review and plan `stopped` \|/)
+  assert.match(gates, /Reuse plan `suite` instead of running only when `git rev-parse HEAD\^\{tree\}` equals its tree, the working tree is clean/)
+  assert.match(gates, /Only the main session's own run sets `suite`/)
+  assert.doesNotMatch(skill, /Run the full suite after a single task|rerun that suite/)
+
+  const delivery = section(readRoot('dev-kit/skills/using-git-worktrees/SKILL.md'), 'Delivery and cleanup')
+  assert.equal(delivery.match(/\(\.\.\/executing-plans\/SKILL\.md#full-suite-gates\)/g).length, 1)
+  assert.doesNotMatch(delivery, /[Rr]un the full suite/)
+})
+
+test('affected tests run in the implementer for one task and after routing for a concurrent batch', () => {
+  const loop = section(readRoot('dev-kit/skills/executing-plans/SKILL.md'), 'The loop')
+  const taskPrompts = readRoot('dev-kit/skills/executing-plans/references/task-prompts.md')
+  assert.match(loop, /once every member of a concurrent batch is routed, the main session runs their returned affected-test commands/)
+  for (const heading of ['Implementer', 'Send-back']) {
+    const prompt = section(taskPrompts, heading)
+    assert.match(prompt, /<affected-test policy>/)
+    assert.match(prompt, /- affected tests: /)
+  }
+  assert.doesNotMatch(taskPrompts, /focused tests only/)
+})
+
+test('an axis that changed a tracked file still runs the full suite inside its only pass', () => {
+  const wrapUp = section(readRoot('dev-kit/skills/executing-plans/SKILL.md'), 'Wrap-up: two independent writable axes')
+  const shared = readRoot('dev-kit/skills/executing-plans/references/prompts.md')
+  assert.match(wrapUp, /runs the full suite if it changed a tracked file/)
+  assert.match(wrapUp, /green full-suite evidence when final HEAD differs from `review\.head`/)
+  assert.match(shared, /If you changed a tracked file, run `<full-suite>` after the last change/)
+})
+
 test('runtime verification runs only after one question that also covers real dependencies', () => {
   const skill = readRoot('dev-kit/skills/executing-plans/SKILL.md')
   const verification = section(skill, 'Runtime verification: the main session drives it')

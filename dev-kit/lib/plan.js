@@ -36,7 +36,7 @@ const VOCAB = {
 // The keys the schema knows, per object. Anything else is a note, and its value is not descended
 // into: an improvised key is somebody's structure, not a typo to be graded.
 const KEYS = {
-  plan: ['spec', 'status', 'mode', 'worktree', 'goal', 'context', 'changes', 'tasks', 'review', 'verification'],
+  plan: ['spec', 'status', 'mode', 'worktree', 'goal', 'context', 'changes', 'suite', 'tasks', 'review', 'verification'],
   task: ['id', 'goal', 'deps', 'files', 'model', 'interfaces', 'status', 'commit', 'note'],
   review: ['status', 'axis', 'head', 'receipt', 'fixes', 'note'],
   verification: ['status', 'report', 'head', 'note'],
@@ -585,6 +585,14 @@ function resolveAppend(doc, node, key, label, render, limit = Infinity) {
   return { line: lastLine + 1, endLine: lastLine, text: render(seq.indent) }
 }
 
+// `changes` and `suite` joined the template after plans were already cut without them. The first
+// write adds the key just above `tasks`, where the template puts it.
+function insertAboveTasks(doc, key, text) {
+  const tasks = entryOf(doc.root, 'tasks')
+  if (!tasks) throw new PlanError(`tasks: not found, so ${key} has no place to go`, doc.root.line)
+  return { line: tasks.line, endLine: tasks.line - 1, text: [...text, ''] }
+}
+
 // The whole file as it will be on disk: the edits spliced in, every line carrying back the ending
 // it was read with. The endings splice exactly as the lines do, so the same edit set is replayed
 // over them — a new line takes the ending of the last line it replaces, or of the line above an
@@ -776,12 +784,16 @@ async function cmdPlan(argv, io = {}) {
     }
     if (sub === 'set') {
       const [field, value] = positional
-      const vocabs = { status: VOCAB.status, mode: VOCAB.mode }
+      const vocabs = { status: VOCAB.status, mode: VOCAB.mode, suite: null }
       if (!Object.prototype.hasOwnProperty.call(vocabs, field)) {
-        err(`devkit: plan set needs "status" or "mode", not "${field}"\n${USAGE}`)
+        err(`devkit: plan set needs "status", "mode" or "suite", not "${field}"\n${USAGE}`)
         return 1
       }
-      await save(resolveEdits(doc, doc.root, [{ key: field, value, vocab: vocabs[field], label: field }]))
+      const written = field === 'suite' ? nullableFlag(value) : value
+      const edits = field === 'suite' && !entryOf(doc.root, 'suite')
+        ? [insertAboveTasks(doc, 'suite', [`suite: ${encodeScalar(written)}`])]
+        : resolveEdits(doc, doc.root, [{ key: field, value: written, vocab: vocabs[field], label: field }])
+      await save(edits)
       return 0
     }
     if (sub === 'task') {
@@ -814,16 +826,9 @@ async function cmdPlan(argv, io = {}) {
     }
     if (sub === 'context' || sub === 'changes') {
       if (flags.add === undefined) { err(`devkit: plan ${sub} needs --add\n${USAGE}`); return 1 }
-      // A plan cut before `changes` joined the template has no such key; the first amendment adds
-      // it as a block list just above `tasks`, the place the template puts it.
-      let edit
-      if (sub === 'changes' && !entryOf(doc.root, 'changes')) {
-        const tasks = entryOf(doc.root, 'tasks')
-        if (!tasks) throw new PlanError('tasks: not found, so changes has no place to go', doc.root.line)
-        edit = { line: tasks.line, endLine: tasks.line - 1, text: ['changes:', ...scalarItem(flags.add)(blockStep(doc)), ''] }
-      } else {
-        edit = resolveAppend(doc, doc.root, sub, sub, scalarItem(flags.add))
-      }
+      const edit = sub === 'changes' && !entryOf(doc.root, 'changes')
+        ? insertAboveTasks(doc, 'changes', ['changes:', ...scalarItem(flags.add)(blockStep(doc))])
+        : resolveAppend(doc, doc.root, sub, sub, scalarItem(flags.add))
       await save([edit])
       return 0
     }

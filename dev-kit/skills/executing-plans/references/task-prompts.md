@@ -2,6 +2,13 @@
 
 Read [shared dispatch rules](prompts.md#what-every-dispatch-shares) and fill every slot.
 
+Fill `<affected-test policy>` by whether the task has a batch sibling not yet routed:
+
+| Unrouted sibling | `<affected-test policy>` |
+|---|---|
+| no | run the target tests and every suite covering a consumer of what you changed; fix regressions you caused |
+| yes | run the target tests only, even where TDD asks for affected suites, because siblings are writing this tree; return the command for every suite covering a consumer of what you changed, unrun |
+
 ## Implementer
 
 ```text
@@ -19,7 +26,9 @@ Boundaries:
 - Do only this task. Ignore unrelated non-blocking problems; report only a blocker that prevents this task.
 - Owned paths: <files>. Do not write outside them; if the task needs another path, return
   `missing context` naming each path and why.
-- Run focused tests only; the orchestrator runs the full suite.
+- Tests: <affected-test policy>. If you cannot enumerate the affected suites, as after a
+  dependency, build-config, shared-fixture or schema change, return `unbounded` with the reason.
+  Do not run the full suite; the orchestrator owns it.
 - Commit policy: <commit once by explicit path using the project's message convention | leave all
   changes uncommitted because this task is in a concurrent batch>. Never use `git add -A` or `git add .`.
 - Do not edit the plan or set status.
@@ -37,6 +46,8 @@ Return at most 15 lines, no report file:
 - short commit SHA, or `uncommitted` for a concurrent batch
 - the RED command, its exit code and the failure it showed
 - per goal part: one command, its exit code and the deciding observation, or the exact clause still false
+- affected tests: <command, exit code and deciding observation> | <command, unrun> |
+  `none: <reason>` | `unbounded: <reason>`
 - blocking concerns and any contradiction with plan context
 ```
 
@@ -52,12 +63,18 @@ If the gap needs code, use test-driven-development within <files> and commit tha
 explicit path, using the project's message convention. If only its evidence is missing, change no
 file and run what proves that part.
 
+Tests: <affected-test policy>. If you cannot enumerate the affected suites, as after a
+dependency, build-config, shared-fixture or schema change, return `unbounded` with the reason.
+Do not run the full suite; the orchestrator owns it.
+
 Before returning, review the gap change and fix every issue within its scope. Return only a blocker;
 do not delegate non-blocking cleanup to the orchestrator.
 
-Return at most 8 lines, no report file:
+Return at most 10 lines, no report file:
 - status: complete | stuck
 - short commit SHA if you committed, else <sha>
 - for the named gap: one command, its exit code and the deciding observation, or the exact clause
   still false
+- affected tests: <command, exit code and deciding observation> | <command, unrun> |
+  `none: <reason>` | `unbounded: <reason>`
 ```

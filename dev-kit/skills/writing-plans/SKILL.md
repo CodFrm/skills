@@ -26,6 +26,7 @@ goal: "<one observable finish condition>"
 context:
   - "<verified fact with file:line or command>"
 changes: []                   # "<task ids>: <what changed> — <why>", appended during execution
+suite: null                   # "<tree>: <command> — exit 0 — <observation>", the main session's last green full suite
 
 tasks:
   - id: 1

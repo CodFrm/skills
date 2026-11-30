@@ -956,6 +956,35 @@ test('plan set mode writes the plan mode', async () => {
   assert.equal(entryOf(parsePlan(fs.readFileSync(file, 'utf8')).root, 'mode').value.text, 'inline')
 })
 
+test('plan set suite records the green run beside its legend, and null clears it', async () => {
+  const cwd = project({ live: 'conforming.yaml' })
+  const file = path.join(cwd, '.dev-kit', 'plans', 'live.yaml')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('\ntasks:', '\nsuite: null  # last green run\n\ntasks:'))
+  const before = fs.readFileSync(file, 'utf8')
+  const record = '4b825dc: node --test — exit 0 — 277 pass'
+  const set = await run(cwd, ['set', 'suite', record, '--plan', 'live'])
+  assert.equal(set.err, '')
+  assert.equal(set.code, 0)
+  const after = fs.readFileSync(file, 'utf8')
+  assert.equal(after, before.replace('suite: null', `suite: "${record}"`))
+  assert.deepEqual(checkPlan(parsePlan(after)).notes, [])
+  assert.equal((await run(cwd, ['set', 'suite', 'null', '--plan', 'live'])).code, 0)
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+})
+
+test('plan set suite on a plan without the key adds it above tasks, leaving the rest untouched', async () => {
+  const cwd = project({ live: 'conforming.yaml' })
+  const file = path.join(cwd, '.dev-kit', 'plans', 'live.yaml')
+  const before = fs.readFileSync(file, 'utf8')
+  const record = '4b825dc: node --test — exit 0 — 277 pass'
+  const { code, err } = await run(cwd, ['set', 'suite', record, '--plan', 'live'])
+  assert.equal(err, '')
+  assert.equal(code, 0)
+  const after = fs.readFileSync(file, 'utf8')
+  assert.equal(after, before.replace('\ntasks:', `\nsuite: "${record}"\n\ntasks:`))
+  assert.equal(entryOf(parsePlan(after).root, 'suite').value.text, record)
+})
+
 test('plan set refuses an off-vocabulary value and writes nothing', async () => {
   const cwd = project({ live: 'conforming.yaml' })
   const file = path.join(cwd, '.dev-kit', 'plans', 'live.yaml')
