@@ -16,7 +16,7 @@ context:
   - "lib/project.js 的 resolveInside() 是 serve 命令给浏览器送文件时的路径边界，ROOTS 只有 docs/specs 与 .dev-kit/artifacts，见 dev-kit/lib/project.js:13-17。eval 不经由它"
   - "本机三个 CLI 都在：claude --plugin-dir/--output-format stream-json/--effort/--session-id/-r；pi -p --mode json/-e/--skill/--thinking/--session-id/--session-dir；codex exec --json/-C/--ephemeral/resume，reasoning 走 -c model_reasoning_effort="
   - "Codex 装插件是拷贝：codex plugin add dev-kit@codfrm-skills 输出 Installed plugin root: <CODEX_HOME>/plugins/cache/codfrm-skills/dev-kit/0.1.0"
-  - "本机已注册本地 marketplace codfrm-skills → /Users/codfrm/Code/skills，codex plugin list 里 dev-kit@codfrm-skills 可见"
+  - "本机已注册本地 marketplace codfrm-skills → /path/to/skills，codex plugin list 里 dev-kit@codfrm-skills 可见"
   - "产物目录：写进 .dev-kit/evals/ 之后，本工作区与主 checkout 的 git status --porcelain 都为空（已实测）"
   - "但 git check-ignore 穿不过 .dev-kit 软链接：git check-ignore .dev-kit/evals/x 报 'fatal: pathspec ... is beyond a symbolic link'。所以「产物落在 gitignored 目录」这条只能用 git status --porcelain 为空来断言，不能用 check-ignore"
   - "e2e/scratch/ 的 ignore 只在 .git/info/exclude:9，.gitignore 里没有——换台机器它不被 ignore。场景 ③ 的 fixture 要自己把这条 ignore 摆进去，不能依赖本机状态"
@@ -35,7 +35,7 @@ context:
   - "assert.js 只把 skill/path/command 三类选择器包成了操作符，subagent 只能经 happensBefore 触达，没有 subagentDispatched 之类的算子"
   - "证据契约比检查点薄，两处同源：三个 adapter 把 write/edit 入参归一成只有 path，finalState.files 也不带内容，故判官在 ③-11/③-12 上无内容可判；assert.js 的 writes() 并读 trace 与 finalState，而 sliceTo 不收窄 finalState，故 ①-r1「零写入」、①-r2「只动一个文件」、①-r5「源码零写入」按轮判不成立。spec「归一化 trace」要求 trace 带工具入参，写文件的入参含内容——是 adapter 丢了，属缺陷不属 spec 缺口"
   - "report.js:57 的非判官分支把完整证据传给 evaluate，只有判官分支 :64 调 sliceTo；checkpoint.round 在 :45 仅用于判 observedness。与 task 6 自己的契约「round = 它读的那一轮」相悖，任何「第 N 轮里 X 没发生」的检查点在多轮场景里都会误红。已核实，2026-08-01"
-  - "主 checkout /Users/codfrm/Code/skills 上有另一份并行工作：HEAD 已到 05a8686，且有 7 个 dev-kit/skills 下的未提交改动（e2e 与验证模板的散文）。与本轮无关，交付时合并目标比分支点 3bf3f80 多出这些"
+  - "主 checkout /path/to/skills 上有另一份并行工作：HEAD 已到 05a8686，且有 7 个 dev-kit/skills 下的未提交改动（e2e 与验证模板的散文）。与本轮无关，交付时合并目标比分支点 3bf3f80 多出这些"
   - "Codex 的会话 id 由它自己在 round 1 的 thread.started 事件里给，不像 Claude 可以用 --session-id 指定；runner 要从 round 1 的原始输出里读，trace 里没有它的位置"
 
 tasks:

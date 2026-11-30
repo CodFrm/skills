@@ -3,7 +3,7 @@
 # Usage: moviepilot_api.sh <action> [args...]
 #
 # Environment variables:
-#   MOVIEPILOT_URL  - MoviePilot base URL (e.g., http://fnos.local:3000)
+#   MOVIEPILOT_URL  - MoviePilot base URL (e.g., http://127.0.0.1:3000)
 #   MOVIEPILOT_API_KEY - API Key for authentication
 #   (or) MOVIEPILOT_TOKEN - Bearer token for authentication
 
