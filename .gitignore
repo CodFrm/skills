@@ -2,4 +2,5 @@
 .omc/
 .dev-kit
 node_modules/
+__pycache__/
 /e2e/scratch/

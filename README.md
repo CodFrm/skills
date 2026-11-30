@@ -33,7 +33,7 @@
 
 | Skill | 用途 |
 |---|---|
-| [pi-agent-orchestrator](./coding-agents/pi-agent-orchestrator/) | 可靠派发、监控、恢复并验收 Pi Coding Agent 任务 |
+| [auto-pi](./coding-agents/auto-pi/) | 按任务类型选模型，派发、监控、续接并验收 Pi Coding Agent 任务 |
 
 ### [feishu-life](./feishu-life/) · 飞书生活管理
 

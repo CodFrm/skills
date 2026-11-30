@@ -1,0 +1,17 @@
+{
+  "_comment": "auto-pi 模型名册示例。复制到 ~/.config/auto-pi/models.json 再改成自己的模型。models 里：model 是 pi 的 provider/id；aka 是用户可能说的其他叫法；expires 当天起不再自动选（填到期次日）；max_thinking 是思考档位上限；unstable 只做提示。classes 是各类任务的候选链，排在前面的先用。notes 是 auto-pi models 会打印的本机规则。",
+  "notes": ["在这里写只适用于本机的规则，例如只用哪些 provider。"],
+  "models": {
+    "fast": {"model": "your-provider/fast-model", "aka": ["fast-model"], "note": "快，默认主力。"},
+    "strong": {"model": "your-provider/strong-model", "note": "审查首选。"},
+    "backup": {"model": "another-provider/backup-model", "max_thinking": "medium", "note": "慢，只做兜底。"}
+  },
+  "classes": {
+    "research": ["fast", "strong", "backup"],
+    "implement": ["fast", "strong", "backup"],
+    "bugfix": ["fast", "strong", "backup"],
+    "hard": ["strong", "fast", "backup"],
+    "review": ["strong", "fast", "backup"],
+    "bulk": ["fast", "backup", "strong"]
+  }
+}

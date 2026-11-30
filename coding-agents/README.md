@@ -4,15 +4,28 @@
 
 ## 包含内容
 
-- [Pi Agent Orchestrator](./pi-agent-orchestrator/)：受控派发、监控、恢复并验收 Pi Coding Agent 编码任务。
+- [auto-pi](./auto-pi/)：按任务类型选模型派发 Pi Coding Agent 任务，失败换模型，中断后可续接原会话，最后独立验收。
 
 ## 安装
 
 将对应仓库链接交给支持安装 Skills 的智能体。例如：
 
 ```text
-帮我安装这个 Skill：https://github.com/CodFrm/skills/tree/main/coding-agents/pi-agent-orchestrator
+帮我安装这个 Skill：https://github.com/CodFrm/skills/tree/main/coding-agents/auto-pi
 ```
+
+auto-pi 的模型名册不在仓库里：把 `auto-pi/models.example.json` 复制成 `~/.config/auto-pi/models.json`，换成自己的模型（`pi --list-models` 能看到的 `provider/id`）。
+
+本机开发用软链接安装，改完直接生效。auto-pi 的文档和命令用的是 `~/.agents/skills/auto-pi`，两条链接都要建：
+
+```bash
+# 在仓库根目录执行
+mkdir -p ~/.agents/skills ~/.claude/skills
+ln -sfn "$PWD/coding-agents/auto-pi" ~/.agents/skills/auto-pi
+ln -sfn "$PWD/coding-agents/auto-pi" ~/.claude/skills/auto-pi
+```
+
+链接指向工作区：切到没有 `auto-pi` 的分支，这个 Skill 就失效了。
 
 ## 使用边界
 
