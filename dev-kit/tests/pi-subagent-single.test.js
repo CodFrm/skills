@@ -16,6 +16,11 @@ const FAKE_PI = path.join(__dirname, 'fixtures', 'fake-pi.js')
 const CHILD_MARKER = 'DEV_KIT_PI_SUBAGENT_CHILD'
 const DEFAULT_TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'subagent']
 
+// 子会话落盘目录改到临时目录：测试不能往 ~/.pi/agent/sessions 里写文件。
+const SESSION_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-kit-subagent-sessions-'))
+process.env.PI_CODING_AGENT_SESSION_DIR = SESSION_ROOT
+test.after(() => fs.rmSync(SESSION_ROOT, { recursive: true, force: true }))
+
 async function loadTool(activeToolNames = DEFAULT_TOOLS, allToolNames = activeToolNames, { childInvocation = false } = {}) {
   let tool
   const pi = {
@@ -129,12 +134,13 @@ test('optional package registers subagent without widening the base dev-kit pack
   assert.equal(tool.label, 'Subagent')
   assert.equal(typeof tool.execute, 'function')
   assert.equal(tool.parameters.type, 'object')
-  assert.deepEqual(Object.keys(tool.parameters.properties), ['task', 'profile', 'model', 'thinking', 'cwd'])
+  assert.deepEqual(Object.keys(tool.parameters.properties), ['task', 'profile', 'model', 'thinking', 'cwd', 'resume'])
   assert.deepEqual(tool.parameters.required, ['task', 'profile'])
   assert.deepEqual(tool.parameters.properties.profile.enum, ['read-only', 'write', 'general'])
   assert.match(tool.parameters.properties.model.description, /omitted or blank.*inherit/i)
   assert.match(tool.parameters.properties.thinking.description, /omitted or blank.*inherit/i)
   assert.match(tool.parameters.properties.cwd.description, /omitted or blank.*inherit/i)
+  assert.match(tool.parameters.properties.resume.description, /session id or .jsonl path/i)
   assert.equal(tool.parameters.additionalProperties, false)
 })
 
@@ -211,7 +217,17 @@ test('single write task launches with fixed tools and explicit runtime choices',
   const captures = fs.readFileSync(capturePath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.equal(captures.length, 1)
   assert.equal(captures[0].cwd, fs.realpathSync(childCwd))
-  assert.deepEqual(captures[0].args.slice(0, 4), ['--mode', 'json', '-p', '--no-session'])
+  assert.deepEqual(captures[0].args.slice(0, 3), ['--mode', 'json', '-p'])
+  assert.equal(captures[0].args.includes('--no-session'), false, 'a subagent run must stay resumable')
+  const sessionId = captures[0].args[captures[0].args.indexOf('--session-id') + 1]
+  assert.match(sessionId, /^subagent-[0-9a-f]{12}$/)
+  assert.equal(
+    captures[0].args[captures[0].args.indexOf('--name') + 1],
+    'subagent/write: Implement the approved slice',
+  )
+  assert.equal(result.details.sessionId, sessionId)
+  assert.ok(result.details.sessionPath.endsWith(`_${sessionId}.jsonl`), result.details.sessionPath)
+  assert.equal(fs.existsSync(result.details.sessionPath), true, 'finished run left no resumable session file')
   assert.deepEqual(captures[0].args.slice(captures[0].args.indexOf('--model'), captures[0].args.indexOf('--model') + 2), [
     '--model',
     'openrouter/anthropic/claude-3.5-sonnet',
@@ -230,6 +246,133 @@ test('single write task launches with fixed tools and explicit runtime choices',
   assert.match(captures[0].systemPrompt, /dispatched subagent/i)
   assert.match(captures[0].systemPrompt, /must not.*subagent/i)
   assert.match(captures[0].systemPrompt, /must not take over the whole plan/i)
+})
+
+test('a resumed run continues the given session instead of starting a new one', async t => {
+  const { root, capturePath } = useFakePi(t, 'dev-kit-subagent-resume-path-')
+  const tool = await loadTool()
+  const sessionFile = path.join(root, '2026-12-02T00-00-00-000Z_subagent-0123456789ab.jsonl')
+  fs.writeFileSync(sessionFile, `${JSON.stringify({
+    type: 'session',
+    version: 3,
+    id: 'subagent-0123456789ab',
+    timestamp: '2026-12-02T00:00:00.000Z',
+    cwd: root,
+  })}\n`)
+
+  const result = await tool.execute(
+    'resume',
+    { task: 'Finish the interrupted task', profile: 'read-only', resume: sessionFile },
+    undefined,
+    undefined,
+    context(root),
+  )
+
+  const [capture] = readJsonLines(capturePath)
+  assert.deepEqual(
+    capture.args.slice(capture.args.indexOf('--session'), capture.args.indexOf('--session') + 2),
+    ['--session', sessionFile],
+  )
+  assert.equal(capture.args.includes('--session-id'), false, 'resume must not open a second session id')
+  assert.equal(capture.args.includes('--no-session'), false)
+  assert.equal(capture.args.at(-1), 'Task: Finish the interrupted task')
+  assert.equal(result.details.sessionId, 'subagent-0123456789ab')
+  assert.equal(result.details.sessionPath, sessionFile)
+})
+
+test('resume accepts a session id and hands Pi the file it resolves to', async t => {
+  const { root, capturePath } = useFakePi(t, 'dev-kit-subagent-resume-id-')
+  const tool = await loadTool()
+  const childCwd = fs.realpathSync(root)
+  const sessionDir = path.join(SESSION_ROOT, `--${childCwd.replace(/^[/\\]+/, '').replace(/[/\\:]/g, '-')}--`)
+  const sessionFile = path.join(sessionDir, '2026-12-02T00-00-00-000Z_subagent-ba9876543210.jsonl')
+  fs.mkdirSync(sessionDir, { recursive: true })
+  fs.writeFileSync(sessionFile, `${JSON.stringify({
+    type: 'session',
+    version: 3,
+    id: 'subagent-ba9876543210',
+    timestamp: '2026-12-02T00:00:00.000Z',
+    cwd: childCwd,
+  })}\n`)
+
+  await tool.execute(
+    'resume-id',
+    { task: 'Keep going', profile: 'write', resume: 'subagent-ba9876543210' },
+    undefined,
+    undefined,
+    context(root),
+  )
+
+  const [capture] = readJsonLines(capturePath)
+  assert.deepEqual(
+    capture.args.slice(capture.args.indexOf('--session'), capture.args.indexOf('--session') + 2),
+    ['--session', sessionFile],
+  )
+})
+
+test('an upstream error returned as the answer is reported as a failure with resume evidence', async t => {
+  const { root } = useFakePi(t, 'dev-kit-subagent-upstream-error-')
+  const previous = {
+    output: process.env.FAKE_PI_OUTPUT,
+    stopReason: process.env.FAKE_PI_STOP_REASON,
+    exitCode: process.env.FAKE_PI_EXIT_CODE,
+  }
+  process.env.FAKE_PI_OUTPUT = '⚠ NOT_FOUND (code 404): Requested entity was not found.'
+  process.env.FAKE_PI_STOP_REASON = 'stop'
+  process.env.FAKE_PI_EXIT_CODE = '0'
+  t.after(() => {
+    for (const [key, value] of [
+      ['FAKE_PI_OUTPUT', previous.output],
+      ['FAKE_PI_STOP_REASON', previous.stopReason],
+      ['FAKE_PI_EXIT_CODE', previous.exitCode],
+    ]) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  const tool = await loadTool()
+  const result = await tool.execute(
+    'upstream-error',
+    { task: 'Review the spec', profile: 'read-only' },
+    undefined,
+    undefined,
+    context(root),
+  )
+
+  assert.equal(result.isError, true, 'an upstream 404 answer must not pass as a result')
+  assert.equal(result.details.stopReason, 'error')
+  assert.match(result.details.errorMessage, /NOT_FOUND \(code 404\)/)
+  assert.match(result.content[0].text, /NOT_FOUND \(code 404\)/)
+  assert.match(result.content[0].text, /Resume: pi --session .+\.jsonl/)
+  assert.equal(fs.existsSync(result.details.sessionPath), true)
+})
+
+test('a killed child still leaves the messages it produced in a resumable session', async t => {
+  const { root } = useFakePi(t, 'dev-kit-subagent-killed-salvage-')
+  const previous = process.env.FAKE_PI_SIGNAL_AFTER_OUTPUT
+  process.env.FAKE_PI_SIGNAL_AFTER_OUTPUT = '1'
+  t.after(() => {
+    if (previous === undefined) delete process.env.FAKE_PI_SIGNAL_AFTER_OUTPUT
+    else process.env.FAKE_PI_SIGNAL_AFTER_OUTPUT = previous
+  })
+  const tool = await loadTool()
+  const result = await tool.execute(
+    'killed',
+    { task: 'Terminate now [signal=SIGKILL]', profile: 'read-only' },
+    undefined,
+    undefined,
+    context(root),
+  )
+
+  assert.equal(result.isError, true)
+  assert.ok(result.details.sessionPath, 'a killed run left no session file to resume')
+  const lines = fs.readFileSync(result.details.sessionPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(lines[0].type, 'session')
+  assert.equal(lines[0].cwd, fs.realpathSync(root))
+  assert.equal(lines[0].id, result.details.sessionId)
+  assert.deepEqual(lines.slice(1).map(entry => entry.type), ['message'])
+  assert.equal(lines[1].message.content[0].text, 'fake subagent completed')
 })
 
 test('blank optional runtime fields inherit exactly like omitted fields', async t => {
@@ -585,6 +728,9 @@ test('invalid single-task fields fail before a Pi process starts', async t => {
     [{ task: 'work', profile: 'write', tools: [] }, /tools/],
     [{ task: 'work', profile: 'write', tools: '' }, /tools/],
     [{ task: 'work', profile: 'write', mode: 'single', results: [] }, /mode/],
+    [{ task: 'work', profile: 'write', resume: 'missing.jsonl' }, /resume/],
+    [{ task: 'work', profile: 'write', resume: 42 }, /resume/],
+    [{ task: 'work', profile: 'write', resume: 'not a valid id!' }, /resume/],
     [{ task: 'work', profile: 'write', unexpected: true }, /unexpected/],
   ]
 

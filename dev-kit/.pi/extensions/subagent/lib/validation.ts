@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { findSessionFile } from "./session.ts";
 import type { Profile, ResolvedTaskRequest, SubagentParams } from "./types.ts";
 
-const PUBLIC_FIELDS = new Set(["task", "profile", "model", "thinking", "cwd"]);
+const PUBLIC_FIELDS = new Set(["task", "profile", "model", "thinking", "cwd", "resume"]);
 const PROFILE_TOOLS: Record<Exclude<Profile, "general">, string[]> = {
 	"read-only": ["read", "bash", "grep", "find", "ls"],
 	write: ["read", "bash", "edit", "write", "grep", "find", "ls"],
@@ -79,10 +80,39 @@ export function validateTaskRequest(
 		tools.push(tool);
 	}
 
+	const resume = resolveResume(values.resume, ctx.cwd);
+	if (!resume.ok) return invalid("resume", resume.error);
+
 	return {
 		ok: true,
-		request: { task, profile, cwd, model, thinking, tools },
+		request: { task, profile, cwd, model, thinking, tools, resume: resume.value, resumePath: resume.path },
 	};
+}
+
+/**
+ * `resume` 可以是上一次运行的 session id 或 `.jsonl` 路径。能定位到文件时一律换成绝对路径：
+ * `pi --session <id>` 遇到别的目录的 session 会停下来问要不要 fork，`--session <path>` 不会。
+ */
+function resolveResume(
+	raw: unknown,
+	parentCwd: string,
+): { ok: true; value?: string; path?: string } | { ok: false; error: string } {
+	const requested = omitBlankOptional(raw);
+	if (requested === undefined) return { ok: true };
+	if (typeof requested !== "string") return { ok: false, error: "must be a subagent session id or session file" };
+	const asPath = requested.includes("/") || requested.includes(path.sep) || requested.endsWith(".jsonl");
+	if (asPath) {
+		const resolved = path.resolve(parentCwd, requested);
+		if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+			return { ok: false, error: "must be an existing session file" };
+		}
+		return { ok: true, value: resolved, path: resolved };
+	}
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(requested)) {
+		return { ok: false, error: "must be a subagent session id or session file" };
+	}
+	const found = findSessionFile(requested);
+	return { ok: true, value: found ?? requested, path: found };
 }
 
 function omitBlankOptional(value: unknown): unknown {

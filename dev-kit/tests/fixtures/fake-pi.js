@@ -10,6 +10,7 @@ const promptPath = promptIndex === -1 ? null : args[promptIndex + 1]
 const outputMarker = task.match(/\[output=([^\]]*)\]/)
 const delayMarker = task.match(/\[delay=(\d+)\]/)
 const signalMarker = task.match(/\[signal=(SIG[A-Z]+)\]/)
+const signalAfterOutput = process.env.FAKE_PI_SIGNAL_AFTER_OUTPUT === '1'
 const markedFailure = task.includes('[fail]')
 const toolsIndex = args.indexOf('--tools')
 const selectedTools = toolsIndex === -1 ? [] : args[toolsIndex + 1].split(',').filter(Boolean)
@@ -45,7 +46,7 @@ async function run() {
   recordTimeline('task')
   const delay = Number(delayMarker?.[1] || process.env.FAKE_PI_DELAY_MS || 0)
   setTimeout(() => {
-    if (signalMarker) {
+    if (signalMarker && !signalAfterOutput) {
       recordTimeline('signaled')
       process.kill(process.pid, signalMarker[1])
       return
@@ -94,6 +95,11 @@ async function run() {
       return
     }
     process.stdout.write(stdout)
+    if (signalMarker && signalAfterOutput) {
+      recordTimeline('signaled')
+      process.kill(process.pid, signalMarker[1])
+      return
+    }
     if (stderr) process.stderr.write(stderr)
     exit()
   }, delay)

@@ -6,6 +6,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { OnUpdate, ResolvedTaskRequest, SubagentParams, TaskResult, UsageStats } from "./types.ts";
+import { ensureResumableSession, newSubagentSessionId } from "./session.ts";
 import { validateTaskRequest } from "./validation.ts";
 
 export const SUBAGENT_CHILD_ENV = "DEV_KIT_PI_SUBAGENT_CHILD";
@@ -32,13 +33,21 @@ export async function runSingleTask(
 	signal: AbortSignal | undefined,
 	onUpdate: OnUpdate | undefined,
 ): Promise<TaskResult> {
-	const result = createResult(request);
+	const sessionId = request.resume ? undefined : newSubagentSessionId();
+	const result = createResult(request, sessionId);
 	if (signal?.aborted) {
 		markAborted(result);
 		return result;
 	}
 
-	const args = ["--mode", "json", "-p", "--no-session"];
+	const args = ["--mode", "json", "-p"];
+	// 子会话一律落盘：失败、被上游错误打断或被杀掉之后，父会话能 `pi --session <path>` 接着跑，
+	// 不用从零重派。resume 时续跑指定会话，否则新开一个带固定 id 的会话。
+	if (request.resume) {
+		args.push("--session", request.resume);
+	} else {
+		args.push("--session-id", sessionId!, "--name", sessionName(request));
+	}
 	if (request.model) args.push("--model", request.model);
 	if (request.thinking) args.push("--thinking", request.thinking);
 	args.push("--tools", request.tools.join(","));
@@ -59,6 +68,15 @@ export async function runSingleTask(
 		finalizeFailureEvidence(result);
 		return result;
 	} finally {
+		// 无论成败都留一份可 resume 的 session，失败时 formatFailure 会把路径和续跑命令告诉父会话。
+		const resolvedId = sessionId ?? resumeSessionId(request);
+		result.sessionId = resolvedId;
+		result.sessionPath = ensureResumableSession({
+			cwd: request.cwd,
+			id: resolvedId,
+			messages: result.messages,
+			preferredPath: request.resumePath,
+		});
 		fs.rmSync(promptDir, { recursive: true, force: true });
 	}
 }
@@ -230,7 +248,7 @@ function generalToolVerifierSource(requestedTools: string[]): string {
 	].join("\n");
 }
 
-function createResult(request: ResolvedTaskRequest): TaskResult {
+function createResult(request: ResolvedTaskRequest, sessionId: string | undefined): TaskResult {
 	return {
 		task: request.task,
 		profile: request.profile,
@@ -240,7 +258,20 @@ function createResult(request: ResolvedTaskRequest): TaskResult {
 		stderr: "",
 		usage: emptyUsage(),
 		model: request.model,
+		sessionId,
 	};
+}
+
+/** 续跑时 session id 未知；从路径或 id 里取回一个用于回传和找回文件。 */
+function resumeSessionId(request: ResolvedTaskRequest): string {
+	if (request.resumePath) return path.basename(request.resumePath, ".jsonl").replace(/^[^_]*_/, "");
+	return request.resume ?? "unknown";
+}
+
+/** session 列表里的显示名：看得出是哪个 profile 派发、任务开头是什么。 */
+function sessionName(request: ResolvedTaskRequest): string {
+	const firstLine = request.task.split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 60);
+	return `subagent/${request.profile}: ${firstLine}`;
 }
 
 function markAborted(result: TaskResult): void {
@@ -251,11 +282,38 @@ function markAborted(result: TaskResult): void {
 
 function finalizeFailureEvidence(result: TaskResult): void {
 	if (result.stopReason === "aborted") return;
+	const upstream = upstreamErrorAnswer(result.messages);
+	if (upstream) {
+		// 上游把 404 之类的错误当成一次正常回答返回时，子进程 exit 0、stopReason stop；
+		// 照成功返回会让父会话把错误串当结论。判失败并留 resume 证据。
+		result.stopReason = "error";
+		result.errorMessage = `Upstream returned an error as the answer: ${upstream}`;
+		return;
+	}
 	if (result.exitCode === 0 && result.stopReason !== "error") return;
 	result.stopReason = "error";
 	result.errorMessage ||= result.exitCode === 0
 		? "Subagent reported an error"
 		: `Subagent exited with code ${result.exitCode}`;
+}
+
+/** 只认 `⚠ NOT_FOUND (code 404): ...` 这类上游错误串，长度也限住，避免误判真实短回答。 */
+const UPSTREAM_ERROR_ANSWER = /^⚠\s*\S[^\n]{0,120}?\(code \d{3}\)/;
+
+function upstreamErrorAnswer(messages: Message[]): string | undefined {
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		const message = messages[index];
+		if (message.role !== "assistant") continue;
+		if (message.content.some(part => part.type === "toolCall")) return undefined;
+		const text = message.content
+			.filter(part => part.type === "text")
+			.map(part => part.text)
+			.join("")
+			.trim();
+		if (!text || text.length > 200) return undefined;
+		return UPSTREAM_ERROR_ANSWER.test(text) ? text : undefined;
+	}
+	return undefined;
 }
 
 export function getFinalOutput(messages: Message[]): string {
@@ -281,6 +339,10 @@ export function formatFailure(result: TaskResult): string {
 	if (result.stderr.trim()) lines.push(`Stderr: ${result.stderr.trim()}`);
 	const output = getFinalOutput(result.messages);
 	if (output) lines.push(`Last output: ${output}`);
+	if (result.sessionPath) {
+		lines.push(`Session: ${result.sessionPath}`);
+		lines.push(`Resume: pi --session ${result.sessionPath}`);
+	}
 	return lines.join("\n");
 }
 
