@@ -67,8 +67,6 @@ pi 看不到我们的对话：提示词要自给自足，但不贴大段源码�
 在用户的 git 仓库里做 write 任务：
 
 - 先 `git status --short` 记下已有改动；pi 只能改范围内的文件。
-- 主线有未提交的改动、或要并行派多个 write 任务时，给每个任务开独立 worktree / 分支
-  （`git worktree add`），不要让两个 pi 同时写同一个工作区。
 - 遵守仓库自己的规则（AGENTS.md / CLAUDE.md 里的注释语言、TDD、不 commit 等），把相关条目写进提示词。
 
 ### 3. 派发
@@ -77,7 +75,7 @@ pi 看不到我们的对话：提示词要自给自足，但不贴大段源码�
 # 长任务（超过一两分钟的一律这样）：脱离调用方进程树，立刻打印 run_dir
 RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
   --class implement --mode write \
-  --cwd /abs/repo-or-worktree \
+  --cwd /abs/repo \
   --prompt-file /tmp/auto-pi/prompts/foo.md \
   --name foo)
 # 用 Bash 的 run_in_background 挂一个 wait，结束时收到通知（可以一次 wait 多个 run_dir）；
@@ -96,7 +94,7 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
   由 `status` / `wait` 代管 pi 的超时）；`interrupted` 按下面「续接被中断的运行」处理；绝不对还在跑或
   已出结果的任务重派——两个 pi 同时写一个工作区会互相踩。
 - 短任务（一两分钟内）可以不 detach，直接前台 `run`。
-- 相互独立的任务可以同时派（各自的 worktree，或者都是 research）。同一个 provider 的模型
+- 相互独立的任务可以同时派。同一个 provider 的模型
   可能共用通道，并行多了会排队；对速度不敏感的可以用 `--model` 分流到别的模型。
 - 常用参数：`--thinking low|medium|high`（默认 medium，和评测时一致；调研、批量、简单改动用 `low` 更快；受 `max_thinking` 限制）、
   `--timeout 秒`（单次尝试，默认 1800）、`--avoid 别名`（审查时排除实现者）。
@@ -130,7 +128,7 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
   记成 `interrupted`。脚本分不清是意外还是有人故意停的，所以由我检查后再决定。
 - **「改过工作区」怎么判断**：git 仓库里，每次尝试前后各取一次工作区指纹（HEAD + 已跟踪文件的改动 +
   未跟踪文件的内容），不同才算改过——只读的 `bash`（`git status`、`go test`）不算，改完又提交也算。
-  指纹覆盖整个仓库：pi 跑的时候别人也在改同一个工作区，同样算改过（偏保守）——并行写任务各用各的 worktree。
+  指纹覆盖整个仓库：pi 跑的时候别人也在改同一个工作区，同样算改过（偏保守）。
   不在 git 仓库里看不到变化，退回按「成功调用过 bash / edit / write」判断（偏保守，不换模型）。
   `attempt.json` 的 `mutated_by` 标明用的是 `workspace` 还是 `tools`。
 
@@ -174,7 +172,7 @@ RD=$(~/.agents/skills/auto-pi/scripts/auto-pi.py run --detach \
 5. 不合格：小问题我自己修；大问题用续接模板（`references/task-prompt.md`）带上已验证的事实再派一轮，
    或换 `hard` 类型 / 换模型。
 6. **pi 一次超时或空转（只读不写、原地打转）就别再为同一任务重派 pi**：直接改派 Claude 自己的 subagent
-   （general-purpose，同一份提示词，写明工作区 / worktree 的绝对路径）。
+   （general-purpose，同一份提示词，写明工作区的绝对路径）。
 
 重要改动可以再派一次 `--class review --avoid <实现者别名>` 交叉审查，但审查意见同样要我核实后才采纳。
 
